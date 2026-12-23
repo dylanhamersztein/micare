@@ -9,7 +9,6 @@ import {
   STANDALONE_LINK_CLASSES,
   TextInput,
   VerificationWait,
-  withUnbrokenFigures,
 } from '#/components'
 import { GOC_NUMBER_HELP } from '../goc-number'
 import { startCheckout } from '../server/checkout'
@@ -305,7 +304,7 @@ function SignupPage() {
 
           <Field
             label="GOC registration number"
-            help={withUnbrokenFigures(GOC_NUMBER_HELP)}
+            help={GOC_NUMBER_HELP}
             requirement="required"
             error={errorFor('gocNumber')}
           >

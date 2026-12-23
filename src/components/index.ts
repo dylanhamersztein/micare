@@ -13,8 +13,6 @@ export type { CheckboxProps } from './checkbox'
 export { Field, useFieldWiring } from './field'
 export type { FieldProps, FieldRequirement, FieldWiring } from './field'
 
-export { withUnbrokenFigures } from './figures'
-
 export { FileUpload } from './file-upload'
 export type { FileUploadProps } from './file-upload'
 

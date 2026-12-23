@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 
 import { Alert } from './alert'
-import { withUnbrokenFigures } from './figures'
 import { VerificationBadge } from './verification-badge'
 import { GOC_NUMBER_HELP } from '../goc-number'
 
@@ -181,9 +180,7 @@ export function SignupOutcome({
               {REJECTION_REASONS.map(({ headline, detail }) => (
                 <li key={headline} className="border-l-2 border-border pl-4">
                   <p className="font-semibold text-text">{headline}</p>
-                  <p className="mt-0.5 text-meta text-text-muted">
-                    {withUnbrokenFigures(detail)}
-                  </p>
+                  <p className="mt-0.5 text-meta text-text-muted">{detail}</p>
                 </li>
               ))}
             </ol>
