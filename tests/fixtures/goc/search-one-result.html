@@ -1,0 +1,185 @@
+<!-- Captured from str.optical.org on 2026-12-23. POST /registrant/list, Pin D-17909. -->
+
+<div class="card" id="search-results">
+  <div class="card-header" id="searchResultHeader">
+    <div class="row">
+      <div class="col-6">
+        <span id="searchResultCount">
+          <span class="d-none d-md-none d-lg-block mt-2">
+            Registrant (1 Results)
+          </span>
+          <span class="d-block d-md-none mt-2"> 1 Results </span>
+        </span>
+      </div>
+
+      <div class="col-6">
+        <div class="position-relative">
+          <select
+            id="sortDropdown"
+            class="form-control sort-element"
+            onchange="rolSearch.sortElementChanged(this)"
+            aria-label="Sort Results"
+          >
+            <option>Sort by</option>
+            <option value="Registrant Surname (a - z)">
+              Registrant Surname (a - z)
+            </option>
+            <option value="Registrant Surname (z - a)">
+              Registrant Surname (z - a)
+            </option>
+          </select>
+          <i
+            style="position: absolute; top: 22px; right: 15px; color: black"
+            class="select-icon fa fa-chevron-down"
+          ></i>
+        </div>
+      </div>
+
+      <script>
+        var subsequentPageLoad = window.localStorage.getItem(
+          'loaded' + getPageGuid(),
+        )
+        var resultsExistMayBeDirectSearch = true
+        var allResultsDefault = false
+
+        if (!resultsExistMayBeDirectSearch) {
+          if (!subsequentPageLoad && !allResultsDefault) {
+            document.getElementById('searchResultHeader').style.display = 'none'
+          }
+        } else if (!subsequentPageLoad) {
+          window.localStorage.setItem('loaded' + getPageGuid(), true)
+        }
+      </script>
+    </div>
+  </div>
+  <div class="card-body">
+    <ul class="list-unstyled">
+      <li class="media mb-3 border-bottom pb-3">
+        <div class="media-body">
+          <strong class="mt-0 mb-1 title-font">Ethan Belson (D-17909)</strong>
+          <br />
+          <b>Registration Status: </b><b style="color: #4e8a51">Registered</b>
+          <br />
+
+          <b>Date of most recent registration: </b>15-03-21 <br />
+
+          <b>Registered as: </b>Dispensing Optician<br />
+          <b>Specialities: </b> None<br />
+        </div>
+        <a
+          href="/Registrant/094A142D-CD49-EB11-A812-00224801C499?filterId=Registrant"
+          target="_blank"
+          aria-label="View Ethan Belson"
+          class="btn btn-primary"
+          >View</a
+        >
+      </li>
+    </ul>
+
+    <div class="row">
+      <div class="col-md-12">
+        <nav class="text-center d-none d-md-block d-lg-block">
+          <button
+            class="btn btn-primary disabled float-left mr-2"
+            aria-label="First page"
+            onclick="rolSearch.page(0)"
+            style="padding: 5.5px 8px"
+          >
+            <i class="fas fa-chevron-double-left"></i>
+          </button>
+
+          <button
+            class="btn btn-primary active disabled"
+            aria-label="First page"
+            style="padding-left: 11px; padding-right: 11px"
+          >
+            1
+          </button>
+
+          <button
+            class="btn btn-primary disabled float-right ml-2"
+            aria-label="Last page"
+            onclick="rolSearch.page(1 - 1)"
+            style="padding: 5.5px 8px"
+          >
+            <i class="fas fa-chevron-double-right"></i>
+          </button>
+        </nav>
+
+        <nav class="text-center d-md-none d-lg-none">
+          <button
+            class="btn btn-primary disabled float-left mr-2"
+            aria-label="First page"
+            onclick="rolSearch.page(0)"
+            style="padding: 5.5px 8px"
+          >
+            <i class="fas fa-chevron-double-left"></i>
+          </button>
+          <button
+            class="btn btn-primary disabled float-left"
+            aria-label="Previous page"
+            style="padding: 5.5px 11px"
+          >
+            <i class="fa fa-chevron-left"></i>
+          </button>
+
+          <button
+            class="btn btn-primary disabled float-right ml-3"
+            aria-label="Last page"
+            onclick="rolSearch.page(1 - 1)"
+            style="padding: 5.5px 8px"
+          >
+            <i class="fas fa-chevron-double-right"></i>
+          </button>
+          <button
+            class="btn btn-primary disabled float-right"
+            aria-label="Next page"
+            style="padding: 5.5px 11px"
+          >
+            <i class="fa fa-chevron-right"></i>
+          </button>
+        </nav>
+      </div>
+    </div>
+    <div class="row">
+      <div class="col-md-8"></div>
+      <div class="col-md-4">
+        <div class="input-group mt-3">
+          <input
+            type="text"
+            id="goToPageInput"
+            class="form-control"
+            placeholder="Go to page"
+            aria-label="Go to page"
+          />
+          <div class="input-group-append">
+            <button
+              class="btn btn-sm btn-primary"
+              type="button"
+              onclick="
+                if ($('#goToPageInput').val() > 0) {
+                  rolSearch.page($('#goToPageInput').val() - 1)
+                }
+              "
+            >
+              Go
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  if (
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+      navigator.userAgent,
+    )
+  ) {
+    var searcResults = document.getElementById('search-results')
+    if (searcResults) {
+      searcResults.scrollIntoView()
+    }
+  }
+</script>

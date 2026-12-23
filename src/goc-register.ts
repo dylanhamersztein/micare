@@ -1,36 +1,69 @@
-// Pure GOC public-register parser. Turns a saved str.optical.org page into a
-// VerificationResult. No IO — unit-testable from saved HTML fixtures. Uses
+// Pure half of the GOC register lookup: what to ask str.optical.org, and how
+// to read what it says. No IO — unit-testable from saved HTML fixtures. Uses
 // node-html-parser, so this module is server-only by convention: routes must
 // never import it (it would bloat the client bundle).
 //
-// The real GOC registrant detail page is a Bootstrap card: a `div.card-body`
-// containing repeated `div.media-body[aria-label="…"]` blocks, each pairing a
-// `<label>` with a sibling `<span class="d-block">` carrying the value
-// ([aria-label="GOC Number"] → `<span>D-17909</span>`,
-//  [aria-label="Registration Status"] → `<span><i>…</i>Registered</span>`,
-//  the registrant name appears in the card-body's `h1#detail-title`).
+// A lookup is two requests (ADR-0031). The register's own search page POSTs
+// JSON to /registrant/list and gets back an HTML fragment listing matches;
+// each match links to a detail page. The fragment has the status but not the
+// fitness-to-practise decisions, so the verdict is read off the detail page.
 //
-// The heading name is not decoration: `verify` matches it against the name the
-// prospect submitted (issue #68), so a card whose heading we cannot read is
-// escalated to `ambiguous` rather than returned as a nameless found-active.
-//
-// If the live register changes status wording, adjust ACTIVE_STATUS_PATTERN.
-// The aria-label keys are also the page's accessibility names, so they are
-// the most stable hooks available short of the GOC publishing an API.
+// One rule runs through both parsers: `not-found` is only for an answer we
+// recognise. The weekly sweep revokes and refunds on it, so anything we cannot
+// read is `ambiguous`, which leaves the Practitioner alone and asks a human.
 
 import { parse } from 'node-html-parser'
 import type { HTMLElement as ParsedElement } from 'node-html-parser'
 
 import type { VerificationResult } from './verification'
 
-// Matches the GOC "registered / fully registered" status wording.
-const ACTIVE_STATUS_PATTERN = /\b(fully\s+)?registered\b/i
+const GOC_REGISTER_ORIGIN = 'https://str.optical.org'
 
-// The no-results message the GOC site injects into #list when a search
-// returns zero matches (verbatim from #hiddenNoResultsTextDiv on the live
-// page). Used to distinguish "search ran, no matches" from "we got something
-// we cannot read".
-const NO_RESULTS_PATTERN = /sorry no results match your search/i
+export const GOC_SEARCH_URL = `${GOC_REGISTER_ORIGIN}/registrant/list`
+
+const ENTRY_LINK_PATTERN =
+  /^\/Registrant\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\?|$)/i
+const RESULT_COUNT_PATTERN = /\((\d+) Results?\)/i
+
+// The "Registered as" values that make somebody an optician. The register also
+// holds students, whose entries read "Registered" like anybody else's.
+const QUALIFIED_ROLES = new Set(['optometrist', 'dispensing optician'])
+const STUDENT_ROLES = new Set([
+  'student optometrist',
+  'student dispensing optician',
+])
+
+// The body the register's search page sends for a GOC number. The match is
+// exact. `sorting` has to be a string: an array is answered with HTTP 500.
+export function gocSearchBody(regNumber: string) {
+  return {
+    filters: [
+      {
+        IndexFilterId: 'Registrant',
+        Column: 'Pin',
+        Display: 'GOC number',
+        AdditionalText: null,
+        AllowMultiple: 'true',
+        Type: 'text',
+        WildcardStart: false,
+        WildcardEnd: false,
+        SoundsLike: false,
+        SoundsLikeEnabled: false,
+        SoundsLikeDefault: false,
+        SelectItems: null,
+        Value: regNumber,
+      },
+    ],
+    sorting: '',
+    bounds: null,
+    indexFilterId: 'Registrant',
+    page: 0,
+  }
+}
+
+export function gocDetailUrl(entryId: string): string {
+  return `${GOC_REGISTER_ORIGIN}/Registrant/${entryId}?filterId=Registrant`
+}
 
 // Strips formatting differences (spaces, hyphens, case) so "D-17909",
 // "d 17909" and "D17909" all compare equal.
@@ -38,11 +71,51 @@ function normalizeNumber(value: string): string {
   return value.replace(/[^a-z0-9]/gi, '').toLowerCase()
 }
 
-// Reads the <span> value paired with an aria-labelled media-body block.
+export type GocSearchResult =
+  | { kind: 'match'; entryId: string }
+  | Extract<VerificationResult, { kind: 'not-found' | 'ambiguous' }>
+
+export function parseGocSearchResults(
+  html: string,
+  regNumber: string,
+): GocSearchResult {
+  const ambiguous = {
+    kind: 'ambiguous',
+    registrationNumber: regNumber,
+  } as const
+  const root = parse(html)
+  const count = root
+    .querySelector('#searchResultCount')
+    ?.text.match(RESULT_COUNT_PATTERN)?.[1]
+  const entries = root.querySelectorAll('#search-results li.media')
+
+  if (count === '0' && entries.length === 0) {
+    return { kind: 'not-found', registrationNumber: regNumber }
+  }
+  if (count !== '1' || entries.length !== 1) return ambiguous
+
+  // Each entry is headed "Ethan Belson (D-17909)".
+  const heading = entries[0].querySelector('strong')?.text ?? ''
+  const listedNumber = heading.match(/\(([^()]+)\)\s*$/)?.[1] ?? ''
+  if (normalizeNumber(listedNumber) !== normalizeNumber(regNumber)) {
+    return ambiguous
+  }
+
+  // Only the id is taken from the page. The URL we fetch is built from it, so
+  // the register's markup cannot send the server anywhere else.
+  const entryId = entries[0]
+    .querySelectorAll('a')
+    .map((link) => link.getAttribute('href')?.match(ENTRY_LINK_PATTERN)?.[1])
+    .find((id) => id !== undefined)
+
+  return entryId === undefined ? ambiguous : { kind: 'match', entryId }
+}
+
+// Reads the <span> value paired with an aria-labelled media-body block. The
+// aria-labels are the page's accessibility names, so they are the most stable
+// hooks available short of the GOC publishing an API.
 function readFieldValue(card: ParsedElement, ariaLabel: string): string | null {
-  const block = card.querySelector(`[aria-label="${ariaLabel}"]`)
-  if (!block) return null
-  const span = block.querySelector('span.d-block')
+  const span = card.querySelector(`[aria-label="${ariaLabel}"] span.d-block`)
   return span ? span.text.trim() : null
 }
 
@@ -50,56 +123,59 @@ export function parseGocRegisterPage(
   html: string,
   regNumber: string,
 ): VerificationResult {
-  const root = parse(html)
-  const card = root.querySelector('div.card-body')
+  const ambiguous = {
+    kind: 'ambiguous',
+    registrationNumber: regNumber,
+  } as const
+  const notFound = { kind: 'not-found', registrationNumber: regNumber } as const
 
-  if (!card) {
-    // No registrant card — either an empty-search-results page, or something
-    // we cannot read at all.
-    if (NO_RESULTS_PATTERN.test(root.text)) {
-      return { kind: 'not-found', registrationNumber: regNumber }
-    }
-    return { kind: 'ambiguous', registrationNumber: regNumber }
-  }
+  const card = parse(html).querySelector('div.card-body')
+  if (!card) return ambiguous
 
+  const target = normalizeNumber(regNumber)
   const cardNumber = readFieldValue(card, 'GOC Number')
-  const cardStatus = readFieldValue(card, 'Registration Status')
-
-  if (cardNumber === null || cardStatus === null) {
-    // The card is there but missing the fields we depend on — escalate.
-    return { kind: 'ambiguous', registrationNumber: regNumber }
+  if (cardNumber === null || normalizeNumber(cardNumber) !== target) {
+    return ambiguous
   }
 
-  if (normalizeNumber(cardNumber) !== normalizeNumber(regNumber)) {
-    // The card is for a different registrant than we queried — treat the
-    // queried number as not found rather than silently substituting.
-    return { kind: 'not-found', registrationNumber: regNumber }
-  }
+  // Compared whole, never searched: "Not registered" contains "registered".
+  const status = readFieldValue(card, 'Registration Status')?.toLowerCase()
+  if (status === 'suspended') return notFound
+  if (status !== 'registered') return ambiguous
 
-  if (!ACTIVE_STATUS_PATTERN.test(cardStatus)) {
-    return { kind: 'not-found', registrationNumber: regNumber }
+  // Can be several, e.g. "Dispensing Optician, Student Optometrist".
+  const roles = (readFieldValue(card, 'Registered as') ?? '')
+    .toLowerCase()
+    .split(',')
+    .map((role) => role.trim())
+  if (!roles.some((role) => QUALIFIED_ROLES.has(role))) {
+    return roles.every((role) => STUDENT_ROLES.has(role)) ? notFound : ambiguous
   }
 
   // The registrant name lives in the card heading, e.g.
   // <h1 id="detail-title"><strong>Ethan Belson </strong> <br/><strong>D-17909</strong></h1>.
-  // Take the first <strong> whose text is not the GOC number.
-  const target = normalizeNumber(regNumber)
-  const nameFromHeading = card
-    .querySelectorAll('#detail-title strong, h1 strong')
+  // Take the first <strong> whose text is not the GOC number. The name is half
+  // the check (issue #68), so without one there is no verdict to give.
+  const registrantName = card
+    .querySelectorAll('#detail-title strong')
     .map((node) => node.text.trim())
     .find((text) => text.length > 0 && !normalizeNumber(text).includes(target))
+  if (registrantName === undefined) return ambiguous
 
-  if (nameFromHeading === undefined) {
-    // The name is half the check (issue #68), so a card we cannot read a name
-    // out of is a card we cannot decide on. Escalate rather than return a
-    // nameless found-active: that would fail the name match and reject a
-    // genuine registrant over a change in the GOC's markup.
-    return { kind: 'ambiguous', registrationNumber: regNumber }
+  // "None", or a list of links to determinations. Conditions on practice are
+  // published only inside those documents — the status still says
+  // "Registered" — so a person has to read them.
+  const decisions = card.querySelector('[aria-label="FTP Decisions"]')
+  if (!decisions) return ambiguous
+  if (readFieldValue(card, 'FTP Decisions')?.toLowerCase() !== 'none') {
+    return decisions.querySelector('a')
+      ? { ...ambiguous, reason: 'fitness-to-practise-decision' }
+      : ambiguous
   }
 
   return {
     kind: 'found-active',
     registrationNumber: regNumber,
-    registrantName: nameFromHeading,
+    registrantName,
   }
 }

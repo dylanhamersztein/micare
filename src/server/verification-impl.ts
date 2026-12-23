@@ -8,7 +8,13 @@
 // directly; src/server/signup.ts wraps it in a thin createServerFn shim.
 
 import { env } from '../env.server'
-import { parseGocRegisterPage } from '../goc-register'
+import {
+  GOC_SEARCH_URL,
+  gocDetailUrl,
+  gocSearchBody,
+  parseGocRegisterPage,
+  parseGocSearchResults,
+} from '../goc-register'
 import {
   applyNameMatch,
   mockVerify,
@@ -19,7 +25,6 @@ import { db } from './db'
 
 const VERIFY_BUDGET_MS = 10_000
 const MAX_ATTEMPTS = 3
-const GOC_REGISTER_SEARCH_URL = 'https://str.optical.org/sectors/search'
 
 // The 24h re-scrape suppression cache. Returns the most recent verification
 // recorded for this GOC number within the last 24 hours, or null if there is
@@ -47,6 +52,7 @@ async function recordVerification(input: {
   regNumber: string
   result: VerificationResult
   rawHtml: string | null
+  evidenceUrl: string | null
 }): Promise<void> {
   const snapshot = {
     submittedName: input.fullName,
@@ -63,7 +69,7 @@ async function recordVerification(input: {
       verificationOutcome(input.result),
       JSON.stringify(input.result),
       JSON.stringify(snapshot),
-      env.GOC_MOCK ? null : GOC_REGISTER_SEARCH_URL,
+      input.evidenceUrl,
     ],
   )
 }
@@ -85,61 +91,73 @@ export async function linkVerificationsToPractitioner(
   )
 }
 
-// Scrapes the GOC public register for one registration number. Every retry
+type RegisterLookup = {
+  result: VerificationResult
+  rawHtml: string | null
+  evidenceUrl: string | null
+}
+
+async function fetchRegisterHtml(
+  url: string,
+  init: RequestInit,
+): Promise<string> {
+  const response = await fetch(url, init)
+  if (!response.ok) {
+    throw new Error(`GOC register HTTP ${response.status}`)
+  }
+  return response.text()
+}
+
+// One attempt: search by GOC number, then open the entry the search found.
+async function lookUpRegistrant(
+  regNumber: string,
+  signal: AbortSignal,
+): Promise<RegisterLookup> {
+  const searchHtml = await fetchRegisterHtml(GOC_SEARCH_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(gocSearchBody(regNumber)),
+    signal,
+  })
+  const search = parseGocSearchResults(searchHtml, regNumber)
+  if (search.kind !== 'match') {
+    return { result: search, rawHtml: searchHtml, evidenceUrl: GOC_SEARCH_URL }
+  }
+
+  const evidenceUrl = gocDetailUrl(search.entryId)
+  const detailHtml = await fetchRegisterHtml(evidenceUrl, { signal })
+  return {
+    result: parseGocRegisterPage(detailHtml, regNumber),
+    rawHtml: detailHtml,
+    evidenceUrl,
+  }
+}
+
+// Looks one registration number up on the GOC public register. Every retry
 // shares a single 10s deadline via one AbortController; a timeout or an
 // exhausted retry budget resolves to an `error` result (never throws) so the
 // signup flow can show the reassuring "system issue" message (user story 19).
-async function scrapeGocRegister(
-  regNumber: string,
-): Promise<{ result: VerificationResult; rawHtml: string | null }> {
+async function scrapeGocRegister(regNumber: string): Promise<RegisterLookup> {
   const controller = new AbortController()
   const deadline = setTimeout(() => controller.abort(), VERIFY_BUDGET_MS)
-  const url = `${GOC_REGISTER_SEARCH_URL}?registrant_number=${encodeURIComponent(regNumber)}`
+  let reason = 'GOC register retries exhausted'
 
   try {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
-        const response = await fetch(url, {
-          signal: controller.signal,
-          headers: { accept: 'text/html' },
-        })
-        if (!response.ok) {
-          throw new Error(`GOC register HTTP ${response.status}`)
-        }
-        const html = await response.text()
-        return { result: parseGocRegisterPage(html, regNumber), rawHtml: html }
+        return await lookUpRegistrant(regNumber, controller.signal)
       } catch (error) {
         if (controller.signal.aborted) {
-          return {
-            result: {
-              kind: 'error',
-              registrationNumber: regNumber,
-              reason: 'GOC register lookup timed out',
-            },
-            rawHtml: null,
-          }
+          reason = 'GOC register lookup timed out'
+          break
         }
-        if (attempt === MAX_ATTEMPTS) {
-          return {
-            result: {
-              kind: 'error',
-              registrationNumber: regNumber,
-              reason: (error as Error).message,
-            },
-            rawHtml: null,
-          }
-        }
-        // Fall through to the next attempt. The AbortController bounds total
-        // wall-clock time, so retries cannot exceed the 10s budget.
+        reason = (error as Error).message
       }
     }
     return {
-      result: {
-        kind: 'error',
-        registrationNumber: regNumber,
-        reason: 'GOC register retries exhausted',
-      },
+      result: { kind: 'error', registrationNumber: regNumber, reason },
       rawHtml: null,
+      evidenceUrl: GOC_SEARCH_URL,
     }
   } finally {
     clearTimeout(deadline)
@@ -178,7 +196,11 @@ export async function verify(
   }
 
   const performed = env.GOC_MOCK
-    ? { result: mockVerify(regNumber, fullName), rawHtml: null }
+    ? {
+        result: mockVerify(regNumber, fullName),
+        rawHtml: null,
+        evidenceUrl: null,
+      }
     : await scrapeGocRegister(regNumber)
   const result = applyNameMatch(performed.result, fullName)
 
@@ -188,6 +210,7 @@ export async function verify(
     regNumber,
     result,
     rawHtml: performed.rawHtml,
+    evidenceUrl: performed.evidenceUrl,
   })
 
   return result

@@ -12,7 +12,6 @@ const schema = z
     DATABASE_URL: z.string().url(),
 
     GOC_MOCK: boolFromEnv,
-    GOC_API_KEY: z.string().optional(),
 
     // Mirrors the client-side VITE_STRIPE_MOCK flag. When true, the
     // checkout orchestrator and the (non-existent in mock) webhook flow
@@ -84,13 +83,6 @@ const schema = z
     NOTIFY_TOKEN_SECRET: z.string().optional(),
   })
   .superRefine((env, ctx) => {
-    if (!env.GOC_MOCK && !env.GOC_API_KEY) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['GOC_API_KEY'],
-        message: 'Required when GOC_MOCK is false',
-      })
-    }
     if (!env.VITE_STRIPE_MOCK) {
       for (const key of [
         'STRIPE_SECRET_KEY',

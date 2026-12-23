@@ -119,7 +119,13 @@ describe('the rejected outcome', () => {
   it('gives the recoverable reasons, ordered by likelihood', () => {
     renderOutcome('rejected')
 
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+  })
+
+  it('tells a student why a number that is on the register did not match', () => {
+    const { container } = renderOutcome('rejected')
+
+    expect(container.textContent).toMatch(/student/i)
   })
 
   it('states the register format from the schema, not a retyped copy of it', () => {
@@ -156,10 +162,21 @@ describe('the rejected outcome', () => {
 })
 
 describe('the pending outcome', () => {
-  it('owns the failure as ours, not the Practitioner’s', () => {
+  // Pending covers a register that was down and an entry a person has to read,
+  // such as one carrying a fitness-to-practise decision. The panel is told
+  // neither, so it may assert neither (ADR-0019).
+  it('claims no cause, because it is not told which one it was', () => {
     const { container } = renderOutcome('pending')
 
-    expect(container.textContent).toMatch(/our end/i)
+    expect(container.textContent).not.toMatch(
+      /didn.t answer|says nothing about|not yours/i,
+    )
+  })
+
+  it('says it is ours to finish', () => {
+    const { container } = renderOutcome('pending')
+
+    expect(container.textContent).toMatch(/we need to finish/i)
   })
 
   it('names the operator re-run that actually clears a pending check', () => {

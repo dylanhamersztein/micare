@@ -19,9 +19,11 @@ export type ProfessionCode = (typeof PROFESSION_CODES)[number]
 //                  registrant's (issue #68). Rejected, not pending — the
 //                  register answered clearly, we just cannot hand this
 //                  registration to this person.
-//   not-found    — the register loaded, but no active entry matches.
-//   ambiguous    — the register loaded but could not be read confidently
-//                  (unexpected layout, or multiple conflicting matches).
+//   not-found    — the register answered, and holds no active entry for a
+//                  qualified optician: no entry, a suspended one, or a student.
+//   ambiguous    — the register loaded but MiCare cannot decide: unexpected
+//                  layout or wording, conflicting matches, or an entry with a
+//                  fitness-to-practise decision against it (ADR-0031).
 //   error        — the register could not be reached (timeout / HTTP error).
 export type VerificationResult =
   | { kind: 'found-active'; registrationNumber: string; registrantName: string }
@@ -31,7 +33,12 @@ export type VerificationResult =
       registrantName: string
     }
   | { kind: 'not-found'; registrationNumber: string }
-  | { kind: 'ambiguous'; registrationNumber: string }
+  | {
+      kind: 'ambiguous'
+      registrationNumber: string
+      // Set when the page read fine and a person still has to decide.
+      reason?: 'fitness-to-practise-decision'
+    }
   | { kind: 'error'; registrationNumber: string; reason: string }
 
 // The coarse status a result collapses to. Doubles as the `verifications`

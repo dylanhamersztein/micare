@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 
 import { Alert } from './alert'
-import { withUnbrokenFigures } from './figures'
 import { VerificationBadge } from './verification-badge'
 import { GOC_NUMBER_HELP } from '../goc-number'
 
@@ -58,7 +57,7 @@ function SearchedFor({
   )
 }
 
-/** Ordered by likelihood, and all three are things the Practitioner can fix. */
+/** Ordered by likelihood. */
 const REJECTION_REASONS: ReadonlyArray<{ headline: string; detail: string }> = [
   {
     headline: 'A digit or the prefix is out.',
@@ -72,6 +71,11 @@ const REJECTION_REASONS: ReadonlyArray<{ headline: string; detail: string }> = [
     headline: 'You joined the register in the last few days.',
     detail:
       'A new entry can take up to a week to appear on the public register we read.',
+  },
+  {
+    headline: "Your entry is a student one, or isn't active at the moment.",
+    detail:
+      'We list qualified optometrists and dispensing opticians whose registration is current. You can come back as soon as yours is.',
   },
 ]
 
@@ -138,7 +142,7 @@ export function SignupOutcome({
             ? "You're on the register."
             : `You're on the register, ${firstName}.`)}
         {outcome === 'rejected' && "We couldn't match those details."}
-        {outcome === 'pending' && "The register didn't answer."}
+        {outcome === 'pending' && "We couldn't finish the check."}
       </h1>
 
       <div className="mt-4 flex flex-col gap-5 text-text-body">
@@ -176,9 +180,7 @@ export function SignupOutcome({
               {REJECTION_REASONS.map(({ headline, detail }) => (
                 <li key={headline} className="border-l-2 border-border pl-4">
                   <p className="font-semibold text-text">{headline}</p>
-                  <p className="mt-0.5 text-meta text-text-muted">
-                    {withUnbrokenFigures(detail)}
-                  </p>
+                  <p className="mt-0.5 text-meta text-text-muted">{detail}</p>
                 </li>
               ))}
             </ol>
@@ -188,15 +190,15 @@ export function SignupOutcome({
         {outcome === 'pending' && (
           <>
             <p>
-              That is our end, not yours, and it says nothing about your
-              registration. Nothing has been charged and no subscription has
-              started.
+              We couldn't confirm your entry on the register, so this is a check
+              we need to finish. Nothing has been charged and no subscription
+              has started.
             </p>
             <Alert tone="warning" title="What happens now">
               Nothing retries in the background. A pending check is cleared by
               someone here re-running it by hand, normally within one working
               day. You can also run it again yourself right now — if the
-              register is back, you will have your answer in seconds.
+              register was only briefly unavailable, that may be all it needs.
             </Alert>
           </>
         )}
