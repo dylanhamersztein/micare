@@ -8,7 +8,7 @@
 // every status states its own consequence for visibility, and `past_due`
 // states the absence of one.
 
-import type { SubscriptionStatus } from './visibility'
+import type { SubscriptionStatus, VerificationStatus } from './visibility'
 
 /** The one word the dashboard shows. UK spelling; Stripe's key stays Stripe's. */
 export const SUBSCRIPTION_WORD: Readonly<Record<SubscriptionStatus, string>> = {
@@ -32,4 +32,19 @@ export const SUBSCRIPTION_NOTE: Readonly<Record<SubscriptionStatus, string>> = {
     'The retries ran out, so your listing is hidden. Your profile is kept exactly as it is.',
   canceled:
     'The subscription ended, so your listing is hidden. Your profile is kept, so resubscribing brings the same listing back.',
+}
+
+/**
+ * Whether there is a subscription to start: never paid for, or ended. `unpaid`
+ * is neither — Stripe still holds that one, and it is settled in the portal.
+ */
+export function canStartSubscription(practitioner: {
+  verificationStatus: VerificationStatus
+  subscriptionStatus: SubscriptionStatus
+}): boolean {
+  return (
+    practitioner.verificationStatus === 'verified' &&
+    (practitioner.subscriptionStatus === 'incomplete' ||
+      practitioner.subscriptionStatus === 'canceled')
+  )
 }

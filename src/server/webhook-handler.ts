@@ -26,7 +26,7 @@ async function recordEventOrSkip(
   return result.rowCount === 0 ? 'duplicate' : 'recorded'
 }
 
-async function applyStateChange(
+export async function applyStateChange(
   change: SubscriptionStateChange,
 ): Promise<void> {
   await db.query(
