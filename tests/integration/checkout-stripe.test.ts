@@ -102,20 +102,26 @@ describe('startCheckoutImpl (real Stripe path)', () => {
     expect(row.rows[0].stripe_subscription_id).toBeNull()
   })
 
-  it.each([
+  const TAKEN = [
     ['email-taken', '99-000006', STRIPE_EMAIL],
     ['goc-number-taken', STRIPE_GOC_NUMBER, 'already-here@example.co.uk'],
-  ])(
+  ] as const
+
+  async function insertExisting(gocNumber: string, email: string) {
+    await db.query(
+      `insert into public.practitioners
+         (short_id, full_name, goc_number, profession_code, email,
+          verification_status)
+       values ('co-stripe-dup', 'Already Here', $1, 'optician', $2,
+               'verified')`,
+      [gocNumber, email],
+    )
+  }
+
+  it.each(TAKEN)(
     'creates no Stripe Customer on %s',
     async (kind, existingGocNumber, existingEmail) => {
-      await db.query(
-        `insert into public.practitioners
-           (short_id, full_name, goc_number, profession_code, email,
-            verification_status)
-         values ('co-stripe-dup', 'Already Here', $1, 'optician', $2,
-                 'verified')`,
-        [existingGocNumber, existingEmail],
-      )
+      await insertExisting(existingGocNumber, existingEmail)
       const customersCreate = vi.fn()
       vi.spyOn(stripeModule, 'getStripe').mockReturnValue({
         customers: { create: customersCreate },
@@ -130,6 +136,34 @@ describe('startCheckoutImpl (real Stripe path)', () => {
 
       expect(result).toEqual({ kind })
       expect(customersCreate).not.toHaveBeenCalled()
+    },
+  )
+
+  // The other signup lands while Stripe is answering: after checkout looked
+  // for an existing account, before it writes its own.
+  it.each(TAKEN)(
+    'reports %s when the other signup lands mid-checkout',
+    async (kind, existingGocNumber, existingEmail) => {
+      const sessionsCreate = vi.fn()
+      vi.spyOn(stripeModule, 'getStripe').mockReturnValue({
+        customers: {
+          create: async () => {
+            await insertExisting(existingGocNumber, existingEmail)
+            return { id: 'cus_test_late' }
+          },
+        },
+        checkout: { sessions: { create: sessionsCreate } },
+      } as unknown as ReturnType<typeof stripeModule.getStripe>)
+
+      const result = await startCheckoutImpl({
+        fullName: 'Real Optician',
+        professionCode: 'optician',
+        gocNumber: STRIPE_GOC_NUMBER,
+        email: STRIPE_EMAIL,
+      })
+
+      expect(result).toEqual({ kind })
+      expect(sessionsCreate).not.toHaveBeenCalled()
     },
   )
 })

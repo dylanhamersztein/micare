@@ -112,8 +112,19 @@ async function insertPractitioner(
 
 async function recordPractitioner(
   args: PractitionerWrite,
-): Promise<{ id: string; shortId: string }> {
-  return (await adoptPendingPractitioner(args)) ?? insertPractitioner(args)
+): Promise<{ id: string; shortId: string } | AlreadyRegistered> {
+  try {
+    return (
+      (await adoptPendingPractitioner(args)) ?? (await insertPractitioner(args))
+    )
+  } catch (error) {
+    // 23505 = unique_violation: another signup with the same details landed
+    // after startCheckoutImpl looked for one.
+    if ((error as { code?: string }).code !== '23505') throw error
+    const alreadyRegistered = await findAlreadyRegistered(args.input)
+    if (!alreadyRegistered) throw error
+    return alreadyRegistered
+  }
 }
 
 // The `pending` row adoptPendingPractitioner is about to take over is this
@@ -162,6 +173,7 @@ export async function startCheckoutImpl(
       stripeSubscriptionId: subscriptionId,
       subscriptionStatus: 'active',
     })
+    if ('kind' in practitioner) return practitioner
     await linkVerificationsToPractitioner(data.gocNumber, practitioner.id)
     // No short_id on the hand-off: the editor resolves the Practitioner from
     // the sealed session (ADR-0006), which src/server/checkout.ts mints.
@@ -185,6 +197,7 @@ export async function startCheckoutImpl(
     stripeSubscriptionId: null,
     subscriptionStatus: 'incomplete',
   })
+  if ('kind' in practitioner) return practitioner
   await linkVerificationsToPractitioner(data.gocNumber, practitioner.id)
 
   const session = await stripe.checkout.sessions.create({
