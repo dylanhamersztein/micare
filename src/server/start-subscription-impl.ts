@@ -80,7 +80,18 @@ export async function startSubscriptionImpl(
     { retry: true },
   )
   await linkVerificationsToPractitioner(account.gocNumber, account.id)
-  if (verification.kind !== 'found-active') return { kind: 'not-verified' }
+  if (verification.kind !== 'found-active') {
+    // The stale alert covers visible Practitioners only, so without this line
+    // nobody would know that one of these is stuck.
+    console.log(
+      '[start-subscription] refused',
+      JSON.stringify({
+        practitionerId: account.id,
+        result: verification.kind,
+      }),
+    )
+    return { kind: 'not-verified' }
+  }
   await db.query(
     `update public.practitioners
         set last_verified_at = now(), updated_at = now()

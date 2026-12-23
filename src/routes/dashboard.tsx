@@ -45,7 +45,7 @@ const COUNT_FORMAT = new Intl.NumberFormat('en-GB')
 const NOT_VERIFIED = {
   title: 'We could not confirm your GOC registration',
   message:
-    'We check the register again before taking a payment, and this time it did not confirm your registration. Nothing has been charged. Please try again later.',
+    'We check the register again before taking a payment, and this time it did not confirm your registration. Nothing has been charged. This can happen when the register is not answering, or when your name or registration there has changed.',
 }
 
 const START_FAILED = {

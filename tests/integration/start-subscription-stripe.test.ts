@@ -246,9 +246,16 @@ describe('startSubscriptionImpl (real Stripe path)', () => {
   })
 
   it('takes no payment when the register no longer confirms them', async () => {
-    await seed({ gocNumber: REJECTED_GOC_NUMBER })
+    const id = await seed({ gocNumber: REJECTED_GOC_NUMBER })
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
 
     expect(await startSubscriptionImpl(EMAIL)).toEqual({ kind: 'not-verified' })
+    // The stale alert skips hidden Practitioners, so this line is the only
+    // way the operator hears about it.
+    expect(log).toHaveBeenCalledWith(
+      '[start-subscription] refused',
+      JSON.stringify({ practitionerId: id, result: 'not-found' }),
+    )
     expect(sessionsCreate).not.toHaveBeenCalled()
     expect((await readRows())[0].recently_verified).toBe(false)
   })

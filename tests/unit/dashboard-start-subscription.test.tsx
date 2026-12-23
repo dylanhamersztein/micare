@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Route } from '../../src/routes/dashboard'
@@ -62,6 +62,15 @@ describe('Start subscription on the dashboard', () => {
     await renderDashboard(verification, status)
 
     expect(screen.queryByTestId('dashboard-start-subscription')).toBeNull()
+  })
+
+  it('sends the Practitioner to the page the server answered with', async () => {
+    vi.mocked(startSubscription).mockResolvedValue({ kind: 'ok', url: '#pay' })
+    await renderDashboard('verified', 'canceled')
+
+    fireEvent.click(screen.getByTestId('dashboard-start-subscription'))
+
+    await waitFor(() => expect(window.location.hash).toBe('#pay'))
   })
 
   it('says so when the register does not confirm them', async () => {
