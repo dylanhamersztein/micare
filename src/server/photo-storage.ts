@@ -48,5 +48,7 @@ export async function uploadProfilePhoto(input: UploadInput): Promise<string> {
     throw new Error(`Supabase Storage upload failed: ${error.message}`)
   }
   const { data } = bucket.getPublicUrl(objectKey)
-  return data.publicUrl
+  // The key never changes and browsers cache it for an hour, so a replaced
+  // photo needs a new URL to show up.
+  return `${data.publicUrl}?v=${Date.now()}`
 }
