@@ -20,6 +20,12 @@ describe('signupInputSchema', () => {
     ).toMatchObject({ fullName: 'Jane Smith' })
   })
 
+  it('lowercases the email, so one address has one spelling', () => {
+    expect(
+      signupInputSchema.parse({ ...valid, email: ' Jane@Example.CO.UK ' }),
+    ).toMatchObject({ email: 'jane@example.co.uk' })
+  })
+
   it('rejects an empty full name', () => {
     expect(
       signupInputSchema.safeParse({ ...valid, fullName: '' }).success,

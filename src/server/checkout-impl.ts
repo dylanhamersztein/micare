@@ -16,9 +16,12 @@ import { linkVerificationsToPractitioner, verify } from './verification-impl'
 import { db } from './db'
 import { getStripe } from './stripe'
 
-export type StartCheckoutResult =
+type CheckoutStarted =
   | { kind: 'stripe'; checkoutUrl: string }
   | { kind: 'mock'; redirectTo: string }
+type AlreadyRegistered = { kind: 'email-taken' | 'goc-number-taken' }
+
+export type StartCheckoutResult = CheckoutStarted | AlreadyRegistered
 
 const MAX_SHORT_ID_ATTEMPTS = 5
 const PROFILE_EDITOR_PATH = '/practitioner/profile-editor'
@@ -109,13 +112,44 @@ async function insertPractitioner(
 
 async function recordPractitioner(
   args: PractitionerWrite,
-): Promise<{ id: string; shortId: string }> {
-  return (await adoptPendingPractitioner(args)) ?? insertPractitioner(args)
+): Promise<{ id: string; shortId: string } | AlreadyRegistered> {
+  try {
+    return (
+      (await adoptPendingPractitioner(args)) ?? (await insertPractitioner(args))
+    )
+  } catch (error) {
+    // 23505 = unique_violation: another signup with the same details landed
+    // after startCheckoutImpl looked for one.
+    if ((error as { code?: string }).code !== '23505') throw error
+    const alreadyRegistered = await findAlreadyRegistered(args.input)
+    if (!alreadyRegistered) throw error
+    return alreadyRegistered
+  }
+}
+
+// The `pending` row adoptPendingPractitioner is about to take over is this
+// prospect's own, so it does not count as taken. When both details are taken
+// the email is the one reported: it is the one they can sign in with.
+async function findAlreadyRegistered(
+  input: SignupInput,
+): Promise<AlreadyRegistered | null> {
+  const { rows } = await db.query<{ email_taken: boolean }>(
+    `select lower(email) = lower($1) as email_taken
+       from public.practitioners
+      where (lower(email) = lower($1) or goc_number = $2)
+        and not (goc_number = $2 and verification_status = 'pending')
+      order by email_taken desc
+      limit 1`,
+    [input.email, input.gocNumber],
+  )
+  const row = rows.at(0)
+  if (!row) return null
+  return { kind: row.email_taken ? 'email-taken' : 'goc-number-taken' }
 }
 
 export async function startCheckoutImpl(
   data: SignupInput,
-): Promise<StartCheckoutResult> {
+): Promise<(CheckoutStarted & { practitionerId: string }) | AlreadyRegistered> {
   const verification = await verify(
     data.professionCode,
     data.fullName,
@@ -127,6 +161,9 @@ export async function startCheckoutImpl(
     )
   }
 
+  const alreadyRegistered = await findAlreadyRegistered(data)
+  if (alreadyRegistered) return alreadyRegistered
+
   if (env.VITE_STRIPE_MOCK) {
     const customerId = `cus_mock_${generateShortId(12)}`
     const subscriptionId = `sub_mock_${generateShortId(12)}`
@@ -136,10 +173,15 @@ export async function startCheckoutImpl(
       stripeSubscriptionId: subscriptionId,
       subscriptionStatus: 'active',
     })
+    if ('kind' in practitioner) return practitioner
     await linkVerificationsToPractitioner(data.gocNumber, practitioner.id)
     // No short_id on the hand-off: the editor resolves the Practitioner from
     // the sealed session (ADR-0006), which src/server/checkout.ts mints.
-    return { kind: 'mock', redirectTo: PROFILE_EDITOR_PATH }
+    return {
+      kind: 'mock',
+      redirectTo: PROFILE_EDITOR_PATH,
+      practitionerId: practitioner.id,
+    }
   }
 
   const stripe = getStripe()
@@ -155,6 +197,7 @@ export async function startCheckoutImpl(
     stripeSubscriptionId: null,
     subscriptionStatus: 'incomplete',
   })
+  if ('kind' in practitioner) return practitioner
   await linkVerificationsToPractitioner(data.gocNumber, practitioner.id)
 
   const session = await stripe.checkout.sessions.create({
@@ -170,5 +213,9 @@ export async function startCheckoutImpl(
     throw new Error('Stripe Checkout Session created without a url')
   }
 
-  return { kind: 'stripe', checkoutUrl: session.url }
+  return {
+    kind: 'stripe',
+    checkoutUrl: session.url,
+    practitionerId: practitioner.id,
+  }
 }

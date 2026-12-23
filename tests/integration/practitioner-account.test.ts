@@ -7,7 +7,7 @@ const EMAIL = 'account-lookup@example.co.uk'
 
 async function clearTestRows(): Promise<void> {
   await db.query(
-    "delete from public.practitioners where email like '%@example.co.uk'",
+    "delete from public.practitioners where email ilike '%@example.co.uk'",
   )
 }
 
@@ -52,6 +52,18 @@ describe('findPractitionerByEmail', () => {
   it('matches case-insensitively', async () => {
     const account = await findPractitionerByEmail(EMAIL.toUpperCase())
     expect(account?.shortId).toBe('acctlk01')
+  })
+
+  // Issue #89: two rows sharing lower(email) would be one account to this read.
+  it('can only ever match one row, because the database refuses a second', async () => {
+    await expect(
+      db.query(
+        `insert into public.practitioners
+           (short_id, full_name, goc_number, profession_code, email)
+         values ('acctlk02', 'Same Email', '99-900002', 'optician', $1)`,
+        [EMAIL.toUpperCase()],
+      ),
+    ).rejects.toThrow(/practitioners_email_lower_key/)
   })
 
   it('returns null for an unknown email', async () => {
