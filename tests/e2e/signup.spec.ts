@@ -143,3 +143,26 @@ test('an invalid GOC number is rejected before submitting', async ({
 
   await expect(page.getByTestId('signup-invalid')).toBeVisible()
 })
+
+// jane@… is a seeded Practitioner; the number is on the mock register and free.
+test('an email that already has an account is refused on the form, and signs nobody in', async ({
+  page,
+}) => {
+  await gotoHydrated(page)
+  await page.getByTestId('signup-full-name').fill('Test Optician')
+  await page.getByTestId('signup-goc-number').fill('99-000006')
+  await page.getByTestId('signup-email').fill('Jane@SmithOptical.example.co.uk')
+  await page.getByTestId('signup-submit').click()
+  await page.getByTestId('signup-continue-to-payment').click()
+
+  await expect(page.getByTestId('signup-invalid')).toContainText(
+    'already a MiCare account',
+  )
+  await expect(page.getByTestId('signup-email')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  )
+
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL(/\/login/)
+})

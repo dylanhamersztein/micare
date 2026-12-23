@@ -64,7 +64,7 @@ describe('checkout.ts', () => {
   it('takes that identity from the row checkout wrote, not from a second lookup', async () => {
     const source = await serverSource('checkout.ts')
 
-    expect(source).toMatch(/practitionerId.*await startCheckoutImpl\(/)
+    expect(source).toContain('await startCheckoutImpl(')
     expect(source).not.toContain('findPractitionerByEmail')
   })
 })

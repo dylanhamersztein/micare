@@ -22,8 +22,12 @@ import { setSession } from './session'
 export const startCheckout = createServerFn({ method: 'POST' })
   .inputValidator((raw: unknown) => signupInputSchema.parse(raw))
   .handler(async ({ data }): Promise<StartCheckoutResult> => {
-    const { practitionerId, ...result } = await startCheckoutImpl(data)
+    const result = await startCheckoutImpl(data)
+    // Someone else's account, as far as we can prove: no session for it.
+    if (!('practitionerId' in result)) return result
+
+    const { practitionerId, ...started } = result
     await setSession({ practitionerId, email: data.email })
 
-    return result
+    return started
   })

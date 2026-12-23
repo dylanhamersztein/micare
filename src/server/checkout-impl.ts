@@ -16,9 +16,12 @@ import { linkVerificationsToPractitioner, verify } from './verification-impl'
 import { db } from './db'
 import { getStripe } from './stripe'
 
-export type StartCheckoutResult =
+type CheckoutStarted =
   | { kind: 'stripe'; checkoutUrl: string }
   | { kind: 'mock'; redirectTo: string }
+type AlreadyRegistered = { kind: 'email-taken' | 'goc-number-taken' }
+
+export type StartCheckoutResult = CheckoutStarted | AlreadyRegistered
 
 const MAX_SHORT_ID_ATTEMPTS = 5
 const PROFILE_EDITOR_PATH = '/practitioner/profile-editor'
@@ -113,9 +116,29 @@ async function recordPractitioner(
   return (await adoptPendingPractitioner(args)) ?? insertPractitioner(args)
 }
 
+// The `pending` row adoptPendingPractitioner is about to take over is this
+// prospect's own, so it does not count as taken. When both details are taken
+// the email is the one reported: it is the one they can sign in with.
+async function findAlreadyRegistered(
+  input: SignupInput,
+): Promise<AlreadyRegistered | null> {
+  const { rows } = await db.query<{ email_taken: boolean }>(
+    `select lower(email) = lower($1) as email_taken
+       from public.practitioners
+      where (lower(email) = lower($1) or goc_number = $2)
+        and not (goc_number = $2 and verification_status = 'pending')
+      order by email_taken desc
+      limit 1`,
+    [input.email, input.gocNumber],
+  )
+  const row = rows.at(0)
+  if (!row) return null
+  return { kind: row.email_taken ? 'email-taken' : 'goc-number-taken' }
+}
+
 export async function startCheckoutImpl(
   data: SignupInput,
-): Promise<StartCheckoutResult & { practitionerId: string }> {
+): Promise<(CheckoutStarted & { practitionerId: string }) | AlreadyRegistered> {
   const verification = await verify(
     data.professionCode,
     data.fullName,
@@ -126,6 +149,9 @@ export async function startCheckoutImpl(
       `Cannot start checkout: GOC ${data.gocNumber} is not verified (${verification.kind})`,
     )
   }
+
+  const alreadyRegistered = await findAlreadyRegistered(data)
+  if (alreadyRegistered) return alreadyRegistered
 
   if (env.VITE_STRIPE_MOCK) {
     const customerId = `cus_mock_${generateShortId(12)}`

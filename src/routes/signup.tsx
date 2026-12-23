@@ -38,6 +38,22 @@ const PROFESSION_LABELS: Record<ProfessionCode, string> = {
   optician: 'Optician',
 }
 
+const ALREADY_REGISTERED: Record<
+  'email-taken' | 'goc-number-taken',
+  { field: FieldName; message: string }
+> = {
+  'email-taken': {
+    field: 'email',
+    message:
+      'There is already a MiCare account with this email address. Sign in instead.',
+  },
+  'goc-number-taken': {
+    field: 'gocNumber',
+    message:
+      'There is already a MiCare account with this GOC number. Sign in with the email address you used for it.',
+  },
+}
+
 // Phase 1 has exactly one Profession, and one option is not a choice — a
 // select with a single item reads as a decision the Practitioner has to make
 // and then cannot. So it is stated as a fact, carried in a hidden field, and
@@ -108,6 +124,10 @@ function SignupPage() {
       const result = await startCheckout({ data: input })
       if (result.kind === 'stripe') {
         window.location.href = result.checkoutUrl
+        return
+      }
+      if (result.kind !== 'mock') {
+        setState({ kind: 'invalid', ...ALREADY_REGISTERED[result.kind] })
         return
       }
       await router.navigate({ to: result.redirectTo })
