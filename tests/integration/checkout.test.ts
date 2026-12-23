@@ -4,6 +4,7 @@ import { db } from '../../src/server/db'
 import { startCheckoutImpl } from '../../src/server/checkout-impl'
 
 const MOCK_GOC_NUMBER = '99-000001'
+const SECOND_GOC_NUMBER = '99-000006'
 const MOCK_EMAIL = 'checkout-mock@example.co.uk'
 
 async function clearTestRows(): Promise<void> {
@@ -11,7 +12,7 @@ async function clearTestRows(): Promise<void> {
     "delete from public.verifications where goc_number like '99-%'",
   )
   await db.query(
-    "delete from public.practitioners where email like '%@example.co.uk'",
+    "delete from public.practitioners where email ilike '%@example.co.uk'",
   )
 }
 
@@ -129,5 +130,80 @@ describe('startCheckout (VITE_STRIPE_MOCK=true)', () => {
     })
     expect(rows[0].stripe_customer_id).toMatch(/^cus_mock_/)
     expect(rows[0].last_verified_at).not.toBeNull()
+  })
+
+  // Issue #89: sessions resolve the Practitioner by lower(email), so a second
+  // signup under the same address could land in the first one's account.
+  it('reports the email as taken, whatever its case, and writes no second row', async () => {
+    await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: MOCK_EMAIL,
+    })
+
+    const result = await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: SECOND_GOC_NUMBER,
+      email: MOCK_EMAIL.toUpperCase(),
+    })
+
+    expect(result).toEqual({ kind: 'email-taken' })
+    const { rows } = await db.query<{ goc_number: string }>(
+      'select goc_number from public.practitioners where lower(email) = $1',
+      [MOCK_EMAIL],
+    )
+    expect(rows).toEqual([{ goc_number: MOCK_GOC_NUMBER }])
+  })
+
+  it('reports the email as taken when the same person signs up again', async () => {
+    const input = {
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: MOCK_EMAIL,
+    } as const
+    await startCheckoutImpl(input)
+
+    expect(await startCheckoutImpl(input)).toEqual({ kind: 'email-taken' })
+  })
+
+  it('reports the GOC number as taken under another email, and leaves the first account alone', async () => {
+    await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: MOCK_EMAIL,
+    })
+
+    const result = await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: 'checkout-other@example.co.uk',
+    })
+
+    expect(result).toEqual({ kind: 'goc-number-taken' })
+    const { rows } = await db.query<{ email: string }>(
+      'select email from public.practitioners where goc_number = $1',
+      [MOCK_GOC_NUMBER],
+    )
+    expect(rows).toEqual([{ email: MOCK_EMAIL }])
+  })
+
+  it('returns the id of the Practitioner it wrote, for the session to name', async () => {
+    const result = await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: MOCK_EMAIL,
+    })
+
+    const { rows } = await db.query<{ id: string }>(
+      'select id from public.practitioners where goc_number = $1',
+      [MOCK_GOC_NUMBER],
+    )
+    expect(result).toMatchObject({ practitionerId: rows[0].id })
   })
 })

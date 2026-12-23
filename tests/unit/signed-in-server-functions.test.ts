@@ -60,9 +60,11 @@ describe('checkout.ts', () => {
     expect(source).toContain('setSession(')
   })
 
-  it('takes that identity from the row, not from the payload it was posted', async () => {
+  // Issue #89: looking the row up again by email could find someone else's.
+  it('takes that identity from the row checkout wrote, not from a second lookup', async () => {
     const source = await serverSource('checkout.ts')
 
-    expect(source).toContain('findPractitionerByEmail(')
+    expect(source).toContain('await startCheckoutImpl(')
+    expect(source).not.toContain('findPractitionerByEmail')
   })
 })

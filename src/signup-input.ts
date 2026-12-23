@@ -11,7 +11,7 @@ export const signupInputSchema = z.object({
   fullName: z.string().trim().min(1, 'Enter your full name').max(120),
   professionCode: z.enum(PROFESSION_CODES),
   gocNumber: gocNumberSchema,
-  email: z.string().trim().email('Enter a valid email address'),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address'),
 })
 
 export type SignupInput = z.infer<typeof signupInputSchema>
