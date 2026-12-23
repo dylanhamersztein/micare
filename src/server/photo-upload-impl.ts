@@ -1,8 +1,9 @@
 // Server-only orchestrator for profile photo upload. Resolves the
 // Practitioner, then runs the byte-size check (cheapest), then sharp
-// metadata to sniff the format and dimensions, then face-api detection. Only writes practitioners.photo_url
-// on a pass. Never touches the visible column — AC #4 says the photo is
-// optional and independent of required-field completeness.
+// metadata to sniff the format and dimensions, then re-encodes to a clean
+// JPEG, then face-api detection. Only writes practitioners.photo_url on a
+// pass. Never touches the visible column — AC #4 says the photo is optional
+// and independent of required-field completeness.
 //
 // The Practitioner comes from the login email the sealed session carries
 // (ADR-0006) — never from short_id, which is public in every
@@ -16,8 +17,11 @@
 
 import sharp from 'sharp'
 
-import { isWithinByteSize, isWithinDimensions } from '../photo-policy'
-import type { AllowedMimeType } from '../photo-policy'
+import {
+  isAllowedMimeType,
+  isWithinByteSize,
+  isWithinDimensions,
+} from '../photo-policy'
 import type { PhotoCheckOutcome } from '../photo-check-result'
 import { db } from './db'
 import { detectFaces } from './photo-detect'
@@ -34,13 +38,6 @@ export type PhotoUploadResult =
   | { kind: 'ok'; photoUrl: string }
   | { kind: Exclude<PhotoCheckOutcome, 'ok'> }
   | { kind: 'unknown' }
-
-const FORMAT_TO_MIME: Record<string, AllowedMimeType> = {
-  jpeg: 'image/jpeg',
-  jpg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-}
 
 export async function uploadPractitionerPhoto(
   input: PhotoUploadInput,
@@ -65,8 +62,7 @@ export async function uploadPractitionerPhoto(
     return { kind: 'unsupported-type' }
   }
 
-  const mimeType = format ? FORMAT_TO_MIME[format] : undefined
-  if (!mimeType) {
+  if (!isAllowedMimeType(`image/${format}`)) {
     return { kind: 'unsupported-type' }
   }
 
@@ -74,14 +70,27 @@ export async function uploadPractitionerPhoto(
     return { kind: 'too-small' }
   }
 
-  const { faceCount } = await detectFaces(buffer, input.filename)
+  // The bucket is public and phone photos carry GPS coordinates. Re-encoding
+  // drops all metadata, so the original bytes must never be stored.
+  let photo: Buffer
+  try {
+    // failOn: sharp's default refuses phone JPEGs that only raise a warning.
+    photo = await sharp(buffer, { failOn: 'error' })
+      .autoOrient()
+      .flatten({ background: 'white' })
+      .jpeg()
+      .toBuffer()
+  } catch {
+    return { kind: 'unsupported-type' }
+  }
+
+  const { faceCount } = await detectFaces(photo, input.filename)
   if (faceCount === 0) return { kind: 'no-face' }
   if (faceCount > 1) return { kind: 'multi-face' }
 
   const photoUrl = await uploadProfilePhoto({
     shortId: account.shortId,
-    buffer,
-    mimeType,
+    buffer: photo,
   })
 
   await db.query(

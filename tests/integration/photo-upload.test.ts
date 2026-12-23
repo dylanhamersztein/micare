@@ -47,6 +47,17 @@ function asBase64(buffer: Buffer): string {
   return buffer.toString('base64')
 }
 
+/** Uploads a photo that must pass, and returns the bytes that were stored. */
+async function storedPhoto(buffer: Buffer, filename: string): Promise<Buffer> {
+  const result = await uploadPractitionerPhoto({
+    email: TEST_EMAIL,
+    fileBase64: asBase64(buffer),
+    filename,
+  })
+  if (result.kind !== 'ok') throw new Error(`expected ok, got ${result.kind}`)
+  return Buffer.from(result.photoUrl.split(',')[1], 'base64')
+}
+
 // Visibility is computed, never stored (ADR-0024), so the test asks the same
 // predicate the consumer surfaces ask.
 async function isPractitionerVisible(): Promise<boolean> {
@@ -99,13 +110,91 @@ describe('uploadPractitionerPhoto', () => {
 
     expect(result.kind).toBe('ok')
     if (result.kind !== 'ok') throw new Error('expected ok')
-    expect(result.photoUrl).toMatch(/^data:image\/png;base64,/)
+    expect(result.photoUrl).toMatch(/^data:image\/jpeg;base64,/)
 
     const row = await db.query<{ photo_url: string | null }>(
       `select photo_url from public.practitioners where short_id = $1`,
       [TEST_SHORT_ID],
     )
     expect(row.rows[0].photo_url).toBe(result.photoUrl)
+  })
+
+  // A phone selfie carries the GPS position it was taken at, and the bucket is
+  // public.
+  it('stores an upright photo without its EXIF data', async () => {
+    const phonePhoto = await sharp(await makePngBuffer(800, 600))
+      .withMetadata({ orientation: 6 })
+      .withExifMerge({
+        IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '52/1 37/1 0/1' },
+      })
+      .jpeg()
+      .toBuffer()
+    const before = await sharp(phonePhoto).metadata()
+    expect(before.exif).toBeDefined()
+    expect(before.orientation).toBe(6)
+
+    const stored = await sharp(
+      await storedPhoto(phonePhoto, 'selfie.jpg'),
+    ).metadata()
+
+    expect(stored.exif).toBeUndefined()
+    expect(stored).toMatchObject({ format: 'jpeg', width: 600, height: 800 })
+  })
+
+  it('stores a WebP as a JPEG, which the face detector can read', async () => {
+    const webp = await sharp(await makePngBuffer(800, 800))
+      .webp()
+      .toBuffer()
+
+    const stored = await sharp(await storedPhoto(webp, 'me.webp')).metadata()
+
+    expect(stored.format).toBe('jpeg')
+  })
+
+  it('puts a transparent PNG on white, not black', async () => {
+    const cutOut = await sharp({
+      create: {
+        width: 800,
+        height: 800,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .png()
+      .toBuffer()
+
+    const pixels = await sharp(await storedPhoto(cutOut, 'cut-out.png'))
+      .raw()
+      .toBuffer()
+
+    expect([...pixels.subarray(0, 3)]).toEqual([255, 255, 255])
+  })
+
+  it('returns unsupported-type for a photo that was cut off part-way', async () => {
+    const whole = await sharp(await makePngBuffer(800, 800))
+      .jpeg()
+      .toBuffer()
+    const result = await uploadPractitionerPhoto({
+      email: TEST_EMAIL,
+      fileBase64: asBase64(whole.subarray(0, whole.length / 2)),
+      filename: 'cut-off.jpg',
+    })
+
+    expect(result).toEqual({ kind: 'unsupported-type' })
+  })
+
+  // Some phones write scan parameters the JPEG library warns about but reads
+  // correctly. sharp refuses those by default.
+  it('accepts a JPEG that decodes with only a warning', async () => {
+    const quirky = await sharp(await makePngBuffer(800, 800))
+      .jpeg()
+      .toBuffer()
+    const scanHeader = quirky.indexOf(Buffer.from([0xff, 0xda]))
+    const scanHeaderLength = quirky.readUInt16BE(scanHeader + 2)
+    quirky[scanHeader + scanHeaderLength] = 0 // spectral selection end, 63
+    await expect(sharp(quirky).toBuffer()).rejects.toThrow('Invalid SOS')
+
+    await storedPhoto(quirky, 'phone.jpg')
   })
 
   it('returns unsupported-type for image/gif and does not touch photo_url', async () => {
