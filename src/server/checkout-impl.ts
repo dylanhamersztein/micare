@@ -115,7 +115,7 @@ async function recordPractitioner(
 
 export async function startCheckoutImpl(
   data: SignupInput,
-): Promise<StartCheckoutResult> {
+): Promise<StartCheckoutResult & { practitionerId: string }> {
   const verification = await verify(
     data.professionCode,
     data.fullName,
@@ -139,7 +139,11 @@ export async function startCheckoutImpl(
     await linkVerificationsToPractitioner(data.gocNumber, practitioner.id)
     // No short_id on the hand-off: the editor resolves the Practitioner from
     // the sealed session (ADR-0006), which src/server/checkout.ts mints.
-    return { kind: 'mock', redirectTo: PROFILE_EDITOR_PATH }
+    return {
+      kind: 'mock',
+      redirectTo: PROFILE_EDITOR_PATH,
+      practitionerId: practitioner.id,
+    }
   }
 
   const stripe = getStripe()
@@ -170,5 +174,9 @@ export async function startCheckoutImpl(
     throw new Error('Stripe Checkout Session created without a url')
   }
 
-  return { kind: 'stripe', checkoutUrl: session.url }
+  return {
+    kind: 'stripe',
+    checkoutUrl: session.url,
+    practitionerId: practitioner.id,
+  }
 }

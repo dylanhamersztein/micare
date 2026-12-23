@@ -7,28 +7,23 @@
 // existence, and it hands straight over to the profile editor — which, like
 // the dashboard, resolves the Practitioner from the sealed session. So this
 // is the second place a session is minted, alongside the magic-link callback
-// (ADR-0023). The identity is read back off the row that was just inserted,
-// never taken from the posted payload. setSession needs the per-request
-// server runtime, which the impl (called directly by integration tests) does
-// not have — so it lives here rather than in checkout-impl.ts.
+// (ADR-0023). It names the row checkout just wrote, never one looked up again
+// by email (issue #89), and the id stays on the server. setSession needs the
+// per-request server runtime, which the impl (called directly by integration
+// tests) does not have — so it lives here rather than in checkout-impl.ts.
 
 import { createServerFn } from '@tanstack/react-start'
 
 import { signupInputSchema } from '../signup-input'
 import { startCheckoutImpl } from './checkout-impl'
 import type { StartCheckoutResult } from './checkout-impl'
-import { findPractitionerByEmail } from './practitioner-account'
 import { setSession } from './session'
 
 export const startCheckout = createServerFn({ method: 'POST' })
   .inputValidator((raw: unknown) => signupInputSchema.parse(raw))
   .handler(async ({ data }): Promise<StartCheckoutResult> => {
-    const result = await startCheckoutImpl(data)
-
-    const account = await findPractitionerByEmail(data.email)
-    if (account) {
-      await setSession({ practitionerId: account.id, email: account.email })
-    }
+    const { practitionerId, ...result } = await startCheckoutImpl(data)
+    await setSession({ practitionerId, email: data.email })
 
     return result
   })

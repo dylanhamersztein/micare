@@ -4,6 +4,7 @@ import { db } from '../../src/server/db'
 import { startCheckoutImpl } from '../../src/server/checkout-impl'
 
 const MOCK_GOC_NUMBER = '99-000001'
+const SECOND_GOC_NUMBER = '99-000006'
 const MOCK_EMAIL = 'checkout-mock@example.co.uk'
 
 async function clearTestRows(): Promise<void> {
@@ -129,5 +130,41 @@ describe('startCheckout (VITE_STRIPE_MOCK=true)', () => {
     })
     expect(rows[0].stripe_customer_id).toMatch(/^cus_mock_/)
     expect(rows[0].last_verified_at).not.toBeNull()
+  })
+
+  // Issue #89: the email column was unique by exact spelling while sessions
+  // resolve it by lower(email), so a second signup could land in the first
+  // Practitioner's account.
+  it('refuses a second Practitioner whose email differs only in case', async () => {
+    await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: MOCK_EMAIL,
+    })
+
+    await expect(
+      startCheckoutImpl({
+        fullName: 'Mock Optician',
+        professionCode: 'optician',
+        gocNumber: SECOND_GOC_NUMBER,
+        email: MOCK_EMAIL.toUpperCase(),
+      }),
+    ).rejects.toThrow(/unique constraint/)
+  })
+
+  it('returns the id of the Practitioner it wrote, for the session to name', async () => {
+    const { practitionerId } = await startCheckoutImpl({
+      fullName: 'Mock Optician',
+      professionCode: 'optician',
+      gocNumber: MOCK_GOC_NUMBER,
+      email: MOCK_EMAIL,
+    })
+
+    const { rows } = await db.query<{ id: string }>(
+      'select id from public.practitioners where goc_number = $1',
+      [MOCK_GOC_NUMBER],
+    )
+    expect(practitionerId).toBe(rows[0].id)
   })
 })
