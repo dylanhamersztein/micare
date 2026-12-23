@@ -8,3 +8,7 @@
 
 create unique index practitioners_email_lower_key
   on public.practitioners (lower(email));
+
+-- Anything the exact-spelling constraint would refuse, the index above does.
+alter table public.practitioners
+  drop constraint practitioners_email_key;

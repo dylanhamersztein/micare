@@ -12,7 +12,7 @@ async function clearTestRows(): Promise<void> {
     "delete from public.verifications where goc_number like '99-%'",
   )
   await db.query(
-    "delete from public.practitioners where email like '%@example.co.uk'",
+    "delete from public.practitioners where email ilike '%@example.co.uk'",
   )
 }
 
@@ -150,7 +150,7 @@ describe('startCheckout (VITE_STRIPE_MOCK=true)', () => {
         gocNumber: SECOND_GOC_NUMBER,
         email: MOCK_EMAIL.toUpperCase(),
       }),
-    ).rejects.toThrow(/unique constraint/)
+    ).rejects.toThrow(/practitioners_email_lower_key/)
   })
 
   it('returns the id of the Practitioner it wrote, for the session to name', async () => {
