@@ -27,7 +27,6 @@ let db: typeof dbApi
 let stripeModule: typeof stripeModuleNs
 
 const GOC_NUMBER = '99-000001'
-const REJECTED_GOC_NUMBER = '99-000002'
 const EMAIL = 'start-sub@example.co.uk'
 const NEW_SESSION_URL = 'https://checkout.stripe.test/new'
 
@@ -225,42 +224,55 @@ describe('startSubscriptionImpl (real Stripe path)', () => {
   })
 
   // The webhook is late, or was lost: Stripe has been paid, the row says not.
-  it('takes up a subscription Stripe already has instead of selling a second', async () => {
-    await seed({ subscriptionStatus: 'incomplete' })
-    subscriptionsList.mockResolvedValue({
-      data: [
-        { id: 'sub_expired', status: 'incomplete_expired' },
-        { id: 'sub_paid', status: 'active' },
-      ],
-    })
+  it.each(['active', 'past_due'])(
+    'takes up the %s subscription Stripe already has instead of selling a second',
+    async (status) => {
+      await seed({ subscriptionStatus: 'incomplete' })
+      subscriptionsList.mockResolvedValue({
+        data: [
+          { id: 'sub_expired', status: 'incomplete_expired' },
+          { id: 'sub_held', status },
+        ],
+      })
 
-    expect(await startSubscriptionImpl(EMAIL)).toEqual({
-      kind: 'ok',
-      url: '/dashboard',
-    })
-    // Without the Customer, Stripe answers with everybody's subscriptions.
-    expect(subscriptionsList).toHaveBeenCalledWith({ customer: 'cus_existing' })
-    expect(sessionsCreate).not.toHaveBeenCalled()
-    expect((await readRows())[0]).toMatchObject({
-      subscription_status: 'active',
-      stripe_subscription_id: 'sub_paid',
-    })
-  })
+      expect(await startSubscriptionImpl(EMAIL)).toEqual({
+        kind: 'ok',
+        url: '/dashboard',
+      })
+      // Without the Customer, Stripe answers with everybody's subscriptions.
+      expect(subscriptionsList).toHaveBeenCalledWith({
+        customer: 'cus_existing',
+      })
+      expect(sessionsCreate).not.toHaveBeenCalled()
+      expect((await readRows())[0]).toMatchObject({
+        subscription_status: status,
+        stripe_subscription_id: 'sub_held',
+      })
+    },
+  )
 
-  it('takes no payment when the register no longer confirms them', async () => {
-    const id = await seed({ gocNumber: REJECTED_GOC_NUMBER })
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  it.each([
+    ['not-found', '99-000002'],
+    ['error', '99-000004'],
+  ])(
+    'takes no payment when the register check is %s',
+    async (result, gocNumber) => {
+      const id = await seed({ gocNumber })
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
 
-    expect(await startSubscriptionImpl(EMAIL)).toEqual({ kind: 'not-verified' })
-    // The stale alert skips hidden Practitioners, so this line is the only
-    // way the operator hears about it.
-    expect(log).toHaveBeenCalledWith(
-      '[start-subscription] refused',
-      JSON.stringify({ practitionerId: id, result: 'not-found' }),
-    )
-    expect(sessionsCreate).not.toHaveBeenCalled()
-    expect((await readRows())[0].recently_verified).toBe(false)
-  })
+      expect(await startSubscriptionImpl(EMAIL)).toEqual({
+        kind: 'not-verified',
+      })
+      // The stale alert skips hidden Practitioners, so this line is the only
+      // way the operator hears about it.
+      expect(log).toHaveBeenCalledWith(
+        '[start-subscription] refused',
+        JSON.stringify({ practitionerId: id, result }),
+      )
+      expect(sessionsCreate).not.toHaveBeenCalled()
+      expect((await readRows())[0].recently_verified).toBe(false)
+    },
+  )
 
   // ADR-0032: the 24h cache may repeat an answer, but not a failure to get one.
   it('asks the register again when the last check never got an answer', async () => {
