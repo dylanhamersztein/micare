@@ -1,0 +1,94 @@
+<!-- Captured from str.optical.org on 2026-12-23. POST /registrant/list, Pin ZZ-999999. -->
+
+<div class="card" id="search-results">
+  <div class="card-header" id="searchResultHeader">
+    <div class="row">
+      <div class="col-6">
+        <span id="searchResultCount">
+          <span class="d-none d-md-none d-lg-block mt-2">
+            Registrant (0 Results)
+          </span>
+          <span class="d-block d-md-none mt-2"> 0 Results </span>
+        </span>
+      </div>
+
+      <div class="col-6">
+        <div class="position-relative">
+          <select
+            id="sortDropdown"
+            class="form-control sort-element"
+            onchange="rolSearch.sortElementChanged(this)"
+            aria-label="Sort Results"
+          >
+            <option>Sort by</option>
+            <option value="Registrant Surname (a - z)">
+              Registrant Surname (a - z)
+            </option>
+            <option value="Registrant Surname (z - a)">
+              Registrant Surname (z - a)
+            </option>
+          </select>
+          <i
+            style="position: absolute; top: 22px; right: 15px; color: black"
+            class="select-icon fa fa-chevron-down"
+          ></i>
+        </div>
+      </div>
+
+      <script>
+        var subsequentPageLoad = window.localStorage.getItem(
+          'loaded' + getPageGuid(),
+        )
+        var resultsExistMayBeDirectSearch = false
+        var allResultsDefault = false
+
+        if (!resultsExistMayBeDirectSearch) {
+          if (!subsequentPageLoad && !allResultsDefault) {
+            document.getElementById('searchResultHeader').style.display = 'none'
+          }
+        } else if (!subsequentPageLoad) {
+          window.localStorage.setItem('loaded' + getPageGuid(), true)
+        }
+      </script>
+    </div>
+  </div>
+  <div class="card-body">
+    <div id="NoResultsText" class="d-block custom-body"></div>
+    <div id="PageLoadInformationText" class="d-block custom-body"></div>
+    <script>
+      var subsequentPageLoad = window.localStorage.getItem(
+        'loaded' + getPageGuid(),
+      )
+      if (subsequentPageLoad) {
+        document.getElementById('NoResultsText').innerHTML =
+          LayoutVariables.NoResultsText || ''
+      } else {
+        if (
+          LayoutVariables.PageLoadInformationText !== undefined &&
+          LayoutVariables.PageLoadInformationText !== null &&
+          LayoutVariables.PageLoadInformationText !== ''
+        ) {
+          document.getElementById('PageLoadInformationText').innerHTML =
+            LayoutVariables.PageLoadInformationText || ''
+        } else {
+          document.getElementById('NoResultsText').innerHTML =
+            LayoutVariables.NoResultsText || ''
+        }
+        window.localStorage.setItem('loaded' + getPageGuid(), true)
+      }
+    </script>
+  </div>
+</div>
+
+<script>
+  if (
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+      navigator.userAgent,
+    )
+  ) {
+    var searcResults = document.getElementById('search-results')
+    if (searcResults) {
+      searcResults.scrollIntoView()
+    }
+  }
+</script>

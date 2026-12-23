@@ -6,7 +6,7 @@ Two prefixes, one rule each:
 
 | Prefix   | Read by           | Where it ends up                                                 | Examples                                                                     |
 | -------- | ----------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| _(none)_ | server only       | `process.env`, server bundle                                     | `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, `GOC_API_KEY`              |
+| _(none)_ | server only       | `process.env`, server bundle                                     | `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`                             |
 | `VITE_`  | client and server | `import.meta.env`, inlined into the browser bundle at build time | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` |
 
 **The rule:** anything `VITE_`-prefixed is public. If a value would compromise security when read by an attacker, it must not have the `VITE_` prefix.
@@ -22,7 +22,7 @@ Local dev defaults to mocked external services so a fresh checkout never hits re
 | `GOC_MOCK`         | `true`                    | When true, the verification module returns canned regulator responses instead of scraping `str.optical.org`.         |
 | `VITE_STRIPE_MOCK` | `true`                    | When true, the client-side Stripe layer renders mock checkout / portal flows instead of calling the real Stripe SDK. |
 
-Flip a mock to `false` only when you have a real key in the same env file. `src/env.server.ts` enforces this for `GOC_MOCK`: setting it to `false` without `GOC_API_KEY` set fails server boot.
+Flip a mock to `false` only when you have a real key in the same env file; `src/env.server.ts` fails server boot otherwise. `GOC_MOCK` is the exception: the register is public and takes no key, so setting it to `false` is all it needs — and every signup then reaches the regulator's website.
 
 ## Files
 

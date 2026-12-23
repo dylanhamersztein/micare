@@ -5,7 +5,7 @@
 //
 // The prefix is either two digits (e.g. 01-123456 for optometrists) OR a one-
 // or two-letter code (e.g. D-17909 for dispensing opticians, C-12345 for
-// contact-lens specialists, S-12345 for students). The trailing digit run is
+// contact-lens specialists, SO-12345 or SD-12345 for students). The trailing digit run is
 // observed to vary between four and six digits across registers, so the
 // pattern is permissive on length and uppercase-normalised before matching.
 
