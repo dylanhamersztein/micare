@@ -71,6 +71,14 @@ describe('Start subscription on the dashboard', () => {
     fireEvent.click(screen.getByTestId('dashboard-start-subscription'))
 
     await waitFor(() => expect(window.location.hash).toBe('#pay'))
+    // Back from Stripe can restore this page, so the button must not stay busy.
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId('dashboard-start-subscription')
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    )
   })
 
   it('says so when the register does not confirm them', async () => {

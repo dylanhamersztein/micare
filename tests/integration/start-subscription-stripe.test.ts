@@ -238,6 +238,8 @@ describe('startSubscriptionImpl (real Stripe path)', () => {
       kind: 'ok',
       url: '/dashboard',
     })
+    // Without the Customer, Stripe answers with everybody's subscriptions.
+    expect(subscriptionsList).toHaveBeenCalledWith({ customer: 'cus_existing' })
     expect(sessionsCreate).not.toHaveBeenCalled()
     expect((await readRows())[0]).toMatchObject({
       subscription_status: 'active',
