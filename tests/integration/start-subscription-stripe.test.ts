@@ -260,6 +260,35 @@ describe('startSubscriptionImpl (real Stripe path)', () => {
     expect((await readRows())[0].recently_verified).toBe(false)
   })
 
+  // ADR-0032: the 24h cache may repeat an answer, but not a failure to get one.
+  it('asks the register again when the last check never got an answer', async () => {
+    const id = await seed()
+    await db.query(
+      `insert into public.verifications (goc_number, status, result)
+       values ($1, 'pending', $2::jsonb)`,
+      [
+        GOC_NUMBER,
+        JSON.stringify({
+          kind: 'error',
+          registrationNumber: GOC_NUMBER,
+          reason: 'timed out',
+        }),
+      ],
+    )
+
+    expect(await startSubscriptionImpl(EMAIL)).toEqual({
+      kind: 'ok',
+      url: NEW_SESSION_URL,
+    })
+    // Both checks end up on this Practitioner's audit trail.
+    const { rows } = await db.query<{ status: string }>(
+      `select status from public.verifications
+        where practitioner_id = $1 order by scraped_at`,
+      [id],
+    )
+    expect(rows).toEqual([{ status: 'pending' }, { status: 'verified' }])
+  })
+
   it.each([
     { verificationStatus: 'revoked', subscriptionStatus: 'canceled' },
     { verificationStatus: 'pending', subscriptionStatus: 'incomplete' },

@@ -160,7 +160,7 @@ describe('handleRevocationRefund (mock path)', () => {
   it('settles a second strike-off when it ends a different subscription', async () => {
     const id = await seed({
       shortId: 'rr-test-twice',
-      subscriptionStatus: 'active',
+      subscriptionStatus: 'canceled',
       stripeSubscriptionId: 'sub_rr_first',
     })
     await handleRevocationRefund(id)
@@ -184,7 +184,7 @@ describe('handleRevocationRefund (mock path)', () => {
       [id],
     )
     expect(rows).toEqual([
-      { stripe_subscription_id: 'sub_rr_first', outcome: 'refunded' },
+      { stripe_subscription_id: 'sub_rr_first', outcome: 'already-terminal' },
       { stripe_subscription_id: 'sub_rr_second', outcome: 'refunded' },
     ])
   })
