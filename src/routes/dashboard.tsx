@@ -7,6 +7,7 @@ import {
 import { useEffect, useState } from 'react'
 
 import {
+  Alert,
   Button,
   buttonClasses,
   STANDALONE_LINK_CLASSES,
@@ -17,7 +18,8 @@ import {
 import { openBillingPortal } from '../server/billing-portal'
 import { loadDashboard } from '../server/dashboard'
 import { signOut } from '../server/auth'
-import { SUBSCRIPTION_NOTE } from '../subscription-status'
+import { startSubscription } from '../server/start-subscription'
+import { canStartSubscription, SUBSCRIPTION_NOTE } from '../subscription-status'
 
 export const Route = createFileRoute('/dashboard')({
   loader: async () => {
@@ -40,6 +42,17 @@ const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
 /** Grouped, because 1,284 click-throughs is a number and 1284 is a string. */
 const COUNT_FORMAT = new Intl.NumberFormat('en-GB')
 
+const NOT_VERIFIED = {
+  title: 'We could not confirm your GOC registration',
+  message:
+    'We check the register again before taking a payment, and this time it did not confirm your registration. Nothing has been charged. This can happen when the register is not answering, or when your name or registration there has changed.',
+}
+
+const START_FAILED = {
+  title: 'We could not start payment',
+  message: 'That is a problem on our side. Please try again in a moment.',
+}
+
 function formatDate(iso: string): string {
   return DATE_FORMAT.format(new Date(iso))
 }
@@ -48,6 +61,10 @@ function DashboardPage() {
   const data = Route.useLoaderData()
   const router = useRouter()
   const [billingBusy, setBillingBusy] = useState(false)
+  const [startBusy, setStartBusy] = useState(false)
+  const [startProblem, setStartProblem] = useState<typeof START_FAILED | null>(
+    null,
+  )
   // Signals to the e2e suite that the route has hydrated and its click
   // handlers are attached, mirroring the login/signup forms. Without this the
   // tests can click the SSR-rendered (but not-yet-interactive) buttons.
@@ -77,6 +94,23 @@ function DashboardPage() {
       await router.navigate({ to: '/login' })
     } finally {
       setBillingBusy(false)
+    }
+  }
+
+  async function onStartSubscription() {
+    setStartBusy(true)
+    setStartProblem(null)
+    try {
+      const result = await startSubscription()
+      if (result.kind === 'ok') window.location.href = result.url
+      else if (result.kind === 'not-verified') setStartProblem(NOT_VERIFIED)
+      else await router.navigate({ to: '/login' })
+    } catch {
+      setStartProblem(START_FAILED)
+    } finally {
+      // Even on the way to Stripe: the browser's Back button can restore this
+      // page as it was, and a button left busy could not be pressed again.
+      setStartBusy(false)
     }
   }
 
@@ -163,7 +197,24 @@ function DashboardPage() {
         <h2 className="text-label font-bold tracking-caps text-text-muted uppercase">
           Your listing and your billing
         </h2>
+        {startProblem && (
+          <div className="mt-3">
+            <Alert tone="error" title={startProblem.title}>
+              {startProblem.message}
+            </Alert>
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+          {canStartSubscription(data) && (
+            <Button
+              onClick={onStartSubscription}
+              loading={startBusy}
+              loadingLabel="Checking your registration…"
+              data-testid="dashboard-start-subscription"
+            >
+              Start subscription
+            </Button>
+          )}
           {/* The action a returning Practitioner came back for (Story 32).
               Checkout hands them the editor once; from then on this is the
               only way in that does not involve remembering a URL. */}

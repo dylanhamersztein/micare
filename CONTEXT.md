@@ -23,7 +23,7 @@ _Avoid_: validation, accreditation, certification.
 **Verification Status**:
 A Practitioner's current standing with their regulator, as known to MiCare. One of:
 
-- `pending` — signup scrape timed out, could not be read, or found an entry with a fitness-to-practise decision that a person has to look at (ADR-0031); not yet confirmed. Rare. Signup files the prospect as a Practitioner in this state itself, with no Stripe customer, so there is a row to act on and an email to act with (ADR-0025) — the only status signup writes. Not visible to consumers, and not billed. Nothing scheduled revisits it (the weekly re-verification sweeps _visible_ Practitioners), so it is cleared by **Manual Re-verification**, or by the prospect themselves pressing "Try the check again" on the pending panel — the one caller besides the operator that the 24h suppression cache steps aside for (ADR-0026). A prospect who comes back verified has this row adopted by checkout rather than replaced.
+- `pending` — signup scrape timed out, could not be read, or found an entry with a fitness-to-practise decision that a person has to look at (ADR-0031); not yet confirmed. Rare. Signup files the prospect as a Practitioner in this state itself, with no Stripe customer, so there is a row to act on and an email to act with (ADR-0025) — the only status signup writes. Not visible to consumers, and not billed. Nothing scheduled revisits it (the weekly re-verification sweeps _visible_ Practitioners), so it is cleared by **Manual Re-verification**, or by the prospect themselves pressing "Try the check again" on the pending panel — a caller that the 24h suppression cache steps aside for (ADR-0026). A prospect who comes back verified has this row adopted by checkout rather than replaced.
 - `verified` — confirmed present and active on the regulator's register. The only consumer-visible status.
 - `rejected` — signup scrape ran and gave an answer that is not a pass: the number was not on the register, the entry is suspended or a student's (ADR-0031), or the entry belongs to someone else by name (ADR-0028). Signup blocked, no charge.
 - `revoked` — was previously `verified`, but a re-check found them no longer on the register (e.g. struck off). Hidden from consumers; row preserved for refund and audit.
@@ -33,12 +33,12 @@ _Avoid_: state, badge, level.
 **Subscription Status**:
 A Practitioner's current standing with Stripe, as known to MiCare. Mirrored verbatim from Stripe's subscription status — Stripe is the system of record, MiCare only projects it onto visibility (ADR-0010). One of:
 
-- `incomplete` — signed up, Checkout not completed. Not visible.
+- `incomplete` — signed up, Checkout not completed. Not visible. Once `verified`, they can pay from their dashboard (ADR-0032).
 - `active` — paying. Visible.
 - `trialing` — inside a trial period. Visible.
 - `past_due` — a renewal payment failed and Stripe is retrying. **Still visible** for the duration of Stripe's dunning window (ADR-0004) — a failed card is usually a card problem, not a Practitioner leaving.
 - `unpaid` — dunning ran out. Hidden, row and all profile fields preserved.
-- `canceled` — the subscription ended. Hidden, row and all profile fields preserved, so resubscribing restores the same listing.
+- `canceled` — the subscription ended. Hidden, row and all profile fields preserved, so resubscribing restores the same listing. Done from the dashboard, after the register is checked again (ADR-0032).
 
 A cancellation scheduled at period end holds `active` until the period actually ends, because Stripe holds it there.
 _Avoid_: plan, membership, billing state.
@@ -93,7 +93,7 @@ Three scheduled jobs run as Vercel Cron routes under `/api/cron/`, each guarded 
 
 One route, run by hand rather than on a schedule, guarded by `OPERATOR_SECRET` rather than `CRON_SECRET`.
 
-- **Manual Re-verification** (`POST /api/admin/verify-practitioner`): re-runs `verify` for one GOC number and applies the result, for a **Practitioner** stuck in `pending`. `{"force": true}` bypasses the verification module's 24h suppression cache when the operator needs a live answer. Every run — including the refusals — logs `[admin:verify-practitioner]` (ADR-0014). The cache has one other exemption: a prospect's own retry on the signup pending panel, narrowed to results that were never an answer so the public form cannot be pressed into a scraping lever (ADR-0026).
+- **Manual Re-verification** (`POST /api/admin/verify-practitioner`): re-runs `verify` for one GOC number and applies the result, for a **Practitioner** stuck in `pending`. `{"force": true}` bypasses the verification module's 24h suppression cache when the operator needs a live answer. Every run — including the refusals — logs `[admin:verify-practitioner]` (ADR-0014). The cache has two other exemptions, both narrowed to results that were never an answer so neither can be pressed into a scraping lever: a prospect's own retry on the signup pending panel (ADR-0026), and a signed-in Practitioner starting a subscription (ADR-0032).
 
 ## Example dialogue
 

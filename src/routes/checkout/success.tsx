@@ -17,7 +17,8 @@ function CheckoutSuccessPage() {
       <p>
         Thanks — we are activating your £29-a-month subscription now. The next
         step is your profile: your photo, your Practice details and your opening
-        hours. Nothing appears in search until you have filled it in.
+        hours. Nothing appears in search until you have filled it in. If your
+        profile is already complete, your listing comes back on its own.
       </p>
       <p>
         <Link

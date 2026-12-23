@@ -17,11 +17,12 @@ function CheckoutCancelPage() {
       <p>
         You left the payment step before it finished, so no subscription has
         started and your card has not been charged. Your registration check
-        still stands — you can pick up where you left off whenever you like.
+        still stands — you can start your subscription from your dashboard
+        whenever you like.
       </p>
       <p>
-        <Link to="/signup" className={buttonClasses({ size: 'lg' })}>
-          Back to signup
+        <Link to="/dashboard" className={buttonClasses({ size: 'lg' })}>
+          Go to your dashboard
         </Link>
       </p>
     </NoticePage>

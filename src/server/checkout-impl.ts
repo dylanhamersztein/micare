@@ -147,6 +147,26 @@ async function findAlreadyRegistered(
   return { kind: row.email_taken ? 'email-taken' : 'goc-number-taken' }
 }
 
+/** Opens a Stripe Checkout page selling this Practitioner the £29 plan. */
+export async function createCheckoutSession(
+  customerId: string,
+  practitionerId: string,
+): Promise<string> {
+  const session = await getStripe().checkout.sessions.create({
+    mode: 'subscription',
+    customer: customerId,
+    client_reference_id: practitionerId,
+    line_items: [{ price: env.STRIPE_PRICE_ID!, quantity: 1 }],
+    success_url: `${env.APP_URL}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${env.APP_URL}/checkout/cancel`,
+  })
+
+  if (!session.url) {
+    throw new Error('Stripe Checkout Session created without a url')
+  }
+  return session.url
+}
+
 export async function startCheckoutImpl(
   data: SignupInput,
 ): Promise<(CheckoutStarted & { practitionerId: string }) | AlreadyRegistered> {
@@ -184,8 +204,7 @@ export async function startCheckoutImpl(
     }
   }
 
-  const stripe = getStripe()
-  const customer = await stripe.customers.create({
+  const customer = await getStripe().customers.create({
     email: data.email,
     name: data.fullName,
     metadata: { goc_number: data.gocNumber },
@@ -200,22 +219,9 @@ export async function startCheckoutImpl(
   if ('kind' in practitioner) return practitioner
   await linkVerificationsToPractitioner(data.gocNumber, practitioner.id)
 
-  const session = await stripe.checkout.sessions.create({
-    mode: 'subscription',
-    customer: customer.id,
-    client_reference_id: practitioner.id,
-    line_items: [{ price: env.STRIPE_PRICE_ID!, quantity: 1 }],
-    success_url: `${env.APP_URL}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${env.APP_URL}/checkout/cancel`,
-  })
-
-  if (!session.url) {
-    throw new Error('Stripe Checkout Session created without a url')
-  }
-
   return {
     kind: 'stripe',
-    checkoutUrl: session.url,
+    checkoutUrl: await createCheckoutSession(customer.id, practitioner.id),
     practitionerId: practitioner.id,
   }
 }

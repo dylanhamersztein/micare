@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { Route } from '../../src/routes/dashboard'
+import { startSubscription } from '../../src/server/start-subscription'
+import type {
+  SubscriptionStatus,
+  VerificationStatus,
+} from '../../src/visibility'
+import { renderWithRouter } from './support/router'
+
+// createServerFn handlers cannot run outside a request.
+vi.mock('../../src/server/dashboard', () => ({ loadDashboard: vi.fn() }))
+vi.mock('../../src/server/billing-portal', () => ({
+  openBillingPortal: vi.fn(),
+}))
+vi.mock('../../src/server/auth', () => ({ signOut: vi.fn() }))
+vi.mock('../../src/server/start-subscription', () => ({
+  startSubscription: vi.fn(),
+}))
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+async function renderDashboard(
+  verificationStatus: VerificationStatus,
+  subscriptionStatus: SubscriptionStatus,
+) {
+  vi.spyOn(Route, 'useLoaderData').mockReturnValue({
+    fullName: 'Dana Board',
+    verificationStatus,
+    lastVerifiedAt: null,
+    subscriptionStatus,
+    clickthroughCount: 0,
+    cycleStart: '2026-06-15T00:00:00.000Z',
+    cycleEnd: '2026-07-15T00:00:00.000Z',
+    publicProfileUrl: '/p/dash0001/dana-board',
+  })
+  const DashboardPage = Route.options.component!
+  await renderWithRouter(<DashboardPage />)
+}
+
+describe('Start subscription on the dashboard', () => {
+  it.each(['incomplete', 'canceled'] as const)(
+    'is offered to a verified Practitioner whose subscription is %s',
+    async (status) => {
+      await renderDashboard('verified', status)
+
+      expect(screen.getByTestId('dashboard-start-subscription')).toBeTruthy()
+    },
+  )
+
+  it.each([
+    ['verified', 'active'],
+    ['verified', 'past_due'],
+    ['verified', 'unpaid'],
+    ['pending', 'incomplete'],
+    ['revoked', 'canceled'],
+  ] as const)('is not offered to %s + %s', async (verification, status) => {
+    await renderDashboard(verification, status)
+
+    expect(screen.queryByTestId('dashboard-start-subscription')).toBeNull()
+  })
+
+  it('sends the Practitioner to the page the server answered with', async () => {
+    vi.mocked(startSubscription).mockResolvedValue({ kind: 'ok', url: '#pay' })
+    await renderDashboard('verified', 'canceled')
+
+    fireEvent.click(screen.getByTestId('dashboard-start-subscription'))
+
+    await waitFor(() => expect(window.location.hash).toBe('#pay'))
+    // Back from Stripe can restore this page, so the button must not stay busy.
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId('dashboard-start-subscription')
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    )
+  })
+
+  it('says so when the register does not confirm them', async () => {
+    vi.mocked(startSubscription).mockResolvedValue({ kind: 'not-verified' })
+    await renderDashboard('verified', 'canceled')
+
+    fireEvent.click(screen.getByTestId('dashboard-start-subscription'))
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /could not confirm your GOC registration/,
+    )
+  })
+
+  it('says so when payment could not be started, and can be pressed again', async () => {
+    vi.mocked(startSubscription).mockRejectedValue(new Error('stripe is down'))
+    await renderDashboard('verified', 'canceled')
+
+    fireEvent.click(screen.getByTestId('dashboard-start-subscription'))
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /could not start payment/i,
+    )
+    expect(
+      screen
+        .getByTestId('dashboard-start-subscription')
+        .hasAttribute('disabled'),
+    ).toBe(false)
+  })
+})

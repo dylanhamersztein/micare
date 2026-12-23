@@ -56,7 +56,7 @@ const MIRRORED_STATUSES = new Set<string>([
   'canceled',
 ])
 
-function isMirroredStatus(
+export function isMirroredStatus(
   status: Stripe.Subscription.Status,
 ): status is SubscriptionStatus & Stripe.Subscription.Status {
   return MIRRORED_STATUSES.has(status)

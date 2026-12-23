@@ -154,4 +154,51 @@ describe('handleRevocationRefund (mock path)', () => {
       firstUpdatedAt.rows[0].updated_at.getTime(),
     )
   })
+
+  // Issue #91: a Practitioner can have a second subscription on the same row.
+  // The first strike-off must not count as having settled the second.
+  it('settles a second strike-off when it ends a different subscription', async () => {
+    const id = await seed({
+      shortId: 'rr-test-twice',
+      subscriptionStatus: 'canceled',
+      stripeSubscriptionId: 'sub_rr_first',
+    })
+    await handleRevocationRefund(id)
+    await db.query(
+      `update public.practitioners
+          set subscription_status = 'active',
+              stripe_subscription_id = 'sub_rr_second'
+        where id = $1`,
+      [id],
+    )
+
+    expect((await handleRevocationRefund(id)).kind).toBe('refunded')
+    expect(await handleRevocationRefund(id)).toEqual({ kind: 'duplicate' })
+
+    const { rows } = await db.query<{
+      stripe_subscription_id: string
+      outcome: string
+    }>(
+      `select stripe_subscription_id, outcome from public.revocation_refunds
+        where practitioner_id = $1 order by stripe_subscription_id`,
+      [id],
+    )
+    expect(rows).toEqual([
+      { stripe_subscription_id: 'sub_rr_first', outcome: 'already-terminal' },
+      { stripe_subscription_id: 'sub_rr_second', outcome: 'refunded' },
+    ])
+  })
+
+  it('is idempotent for a Practitioner who never had a subscription', async () => {
+    const id = await seed({
+      shortId: 'rr-test-nosub2',
+      subscriptionStatus: 'incomplete',
+      stripeSubscriptionId: null,
+    })
+
+    expect(await handleRevocationRefund(id)).toEqual({
+      kind: 'already-terminal',
+    })
+    expect(await handleRevocationRefund(id)).toEqual({ kind: 'duplicate' })
+  })
 })

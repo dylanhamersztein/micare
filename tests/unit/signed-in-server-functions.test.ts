@@ -19,6 +19,7 @@ const SERVER = path.resolve(
 const SIGNED_IN_SERVER_FUNCTIONS = [
   'dashboard.ts',
   'billing-portal.ts',
+  'start-subscription.ts',
   'profile-load.ts',
   'profile-update.ts',
   'photo-upload.ts',

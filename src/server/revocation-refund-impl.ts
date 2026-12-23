@@ -11,9 +11,11 @@
 // the only money movement.
 //
 // Idempotent via the public.revocation_refunds ledger (mirrors
-// public.stripe_events): the first DB write records the practitioner_id, and a
-// replay finds it already present and returns { kind: 'duplicate' } before any
-// side effect — no double cancellation, no double refund, no duplicate email.
+// public.stripe_events): the first DB write records the practitioner_id and
+// the subscription, and a replay finds them already present and returns
+// { kind: 'duplicate' } before any side effect — no double cancellation, no
+// double refund, no duplicate email. The subscription is part of the key
+// because a Practitioner can start another one later (ADR-0032).
 //
 // Record-first trade-off (ADR-0008): the ledger row is written BEFORE the
 // Stripe calls, so a failure part-way through is not retried. The row is
@@ -84,27 +86,31 @@ async function loadPractitioner(practitionerId: string): Promise<RefundRow> {
 
 async function recordOrSkip(
   practitionerId: string,
+  subscriptionId: string | null,
 ): Promise<'recorded' | 'duplicate'> {
   const result = await db.query<{ practitioner_id: string }>(
-    `insert into public.revocation_refunds (practitioner_id, outcome)
-     values ($1, 'pending')
-     on conflict (practitioner_id) do nothing
+    `insert into public.revocation_refunds
+       (practitioner_id, stripe_subscription_id, outcome)
+     values ($1, $2, 'pending')
+     on conflict (practitioner_id, stripe_subscription_id) do nothing
      returning practitioner_id`,
-    [practitionerId],
+    [practitionerId, subscriptionId],
   )
   return result.rowCount === 0 ? 'duplicate' : 'recorded'
 }
 
 async function settle(
   practitionerId: string,
+  subscriptionId: string | null,
   outcome: 'refunded' | 'nothing-to-refund' | 'already-terminal',
   refundedPence: number | null,
 ): Promise<void> {
   await db.query(
     `update public.revocation_refunds
-        set outcome = $2, refunded_pence = $3
-      where practitioner_id = $1`,
-    [practitionerId, outcome, refundedPence],
+        set outcome = $3, refunded_pence = $4
+      where practitioner_id = $1
+        and stripe_subscription_id is not distinct from $2`,
+    [practitionerId, subscriptionId, outcome, refundedPence],
   )
 }
 
@@ -210,12 +216,20 @@ export async function handleRevocationRefund(
     TERMINAL_STATUSES.has(row.subscription_status) ||
     row.stripe_subscription_id === null
 
-  if ((await recordOrSkip(practitionerId)) === 'duplicate') {
+  if (
+    (await recordOrSkip(practitionerId, row.stripe_subscription_id)) ===
+    'duplicate'
+  ) {
     return { kind: 'duplicate' }
   }
 
   if (isTerminal) {
-    await settle(practitionerId, 'already-terminal', null)
+    await settle(
+      practitionerId,
+      row.stripe_subscription_id,
+      'already-terminal',
+      null,
+    )
     await deliverNotice(row.email, row.full_name, { kind: 'not-billed' })
     return { kind: 'already-terminal' }
   }
@@ -246,6 +260,7 @@ export async function handleRevocationRefund(
   )
   await settle(
     practitionerId,
+    subscriptionId,
     refund.kind,
     refund.kind === 'refunded' ? refund.pence : null,
   )

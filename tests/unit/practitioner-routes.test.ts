@@ -21,6 +21,7 @@ const PRACTITIONER_ROUTES: ReadonlyArray<GuardedRoute> = [
       'dashboard-public-profile-link',
       'dashboard-profile-editor-link',
       'dashboard-billing-portal',
+      'dashboard-start-subscription',
     ],
     hydrates: true,
   },

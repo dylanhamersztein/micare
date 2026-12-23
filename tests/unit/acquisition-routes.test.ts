@@ -1,4 +1,6 @@
-import { describeRouteGuards } from './support/route-source'
+import { expect, it } from 'vitest'
+
+import { describeRouteGuards, routeSource } from './support/route-source'
 
 import type { GuardedRoute } from './support/route-source'
 
@@ -53,3 +55,12 @@ const ACQUISITION_ROUTES: ReadonlyArray<GuardedRoute> = [
 ]
 
 describeRouteGuards(ACQUISITION_ROUTES)
+
+// Issue #91: signup refuses the account they already have, so the way back to
+// payment is the dashboard.
+it('sends somebody who left Checkout to their dashboard, not to signup', async () => {
+  const source = await routeSource('checkout/cancel.tsx')
+
+  expect(source).toContain('to="/dashboard"')
+  expect(source).not.toContain('to="/signup"')
+})
