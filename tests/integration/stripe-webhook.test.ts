@@ -478,6 +478,19 @@ describe('handleStripeWebhook', () => {
     expect((await practitionerRow()).subscription_status).toBe('active')
   })
 
+  it('applies the change on the retry when Stripe could not be asked', async () => {
+    vi.spyOn(getStripe().subscriptions, 'retrieve').mockRejectedValueOnce(
+      new Error('Stripe timed out'),
+    )
+    await expect(
+      handleStripeWebhook(signedRequest(subscriptionCreatedEvent())),
+    ).rejects.toThrow('Stripe timed out')
+
+    await handleStripeWebhook(signedRequest(subscriptionCreatedEvent()))
+
+    expect((await practitionerRow()).subscription_status).toBe('active')
+  })
+
   it('stays canceled when an older "active" event arrives after the cancellation', async () => {
     await seedPractitioner('active')
     stripeNow.set(SUBSCRIPTION_ID, 'canceled')

@@ -1,12 +1,11 @@
 // /api/stripe/webhook handler — pulled out of the route file so the
 // integration test can drive it with a Request directly. Signature
 // verification is delegated to stripe.webhooks.constructEvent, which throws
-// on a missing or mismatched signature; the catch returns HTTP 400 so
-// Stripe will not retry a fundamentally-broken delivery. The stripe_events
-// ledger holds the events that were applied: a replay finds its event_id
-// already present and returns 200 without re-applying the change. Anything that
-// throws before that leaves no ledger row, so Stripe's retry starts over
-// (ADR-0033).
+// on a missing or mismatched signature; the catch returns HTTP 400. The
+// stripe_events ledger holds the events that were applied: a replay finds its
+// event_id already present and returns 200 without re-applying the change.
+// Anything that throws before that leaves no ledger row, so Stripe's retry
+// starts over (ADR-0033).
 
 import { db } from './db'
 import { getStripe } from './stripe'

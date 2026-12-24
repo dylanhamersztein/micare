@@ -230,8 +230,12 @@ describe('startSubscriptionImpl (real Stripe path)', () => {
       await seed({ subscriptionStatus: 'incomplete' })
       subscriptionsList.mockResolvedValue({
         data: [
-          { id: 'sub_expired', status: 'incomplete_expired' },
-          { id: 'sub_held', status },
+          {
+            id: 'sub_expired',
+            customer: 'cus_existing',
+            status: 'incomplete_expired',
+          },
+          { id: 'sub_held', customer: 'cus_existing', status },
         ],
       })
 
