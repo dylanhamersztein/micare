@@ -8,4 +8,4 @@ ADR-0010 had the webhook write the status an event implied, and record the event
 
 **An old subscription cannot cancel its replacement.** A restarted Practitioner keeps their Customer (ADR-0032), so a late event about their previous subscription finds the same row. Stripe's answer for that one really is `canceled`, so `canceled` is only written when the row holds that subscription or none.
 
-**Two events at the same moment can still cross.** If the status changes between two lookups, the older answer could be written second. Closing that gap means holding a row lock while calling Stripe, and we did not think a window that small was worth it.
+**Two events at the same moment can still cross.** If the status changes between two lookups, the older answer could be written second. Resending either event from Stripe does not repair the row, because both are already recorded. A later event would, but a cancelled subscription rarely sends one, so that row has to be corrected by hand. Closing that gap means holding a row lock while calling Stripe, and we did not think a window that small was worth it.

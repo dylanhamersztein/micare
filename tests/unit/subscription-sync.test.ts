@@ -60,6 +60,12 @@ describe('stateChangeOf', () => {
     },
   )
 
+  it('keeps a subscription that is set to cancel at period end active', () => {
+    expect(
+      stateChangeOf({ ...subscription('active'), cancel_at_period_end: true }),
+    ).toMatchObject({ subscriptionStatus: 'active' })
+  })
+
   it.each(['incomplete', 'incomplete_expired', 'paused'] as const)(
     'returns null for %s, leaving the row untouched',
     (status) => {

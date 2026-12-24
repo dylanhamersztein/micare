@@ -80,7 +80,6 @@ function subscriptionCreatedEvent(): object {
 function subscriptionUpdatedEvent(overrides: {
   id?: string
   status: Stripe.Subscription.Status
-  cancelAtPeriodEnd?: boolean
 }): object {
   return {
     id: overrides.id ?? 'evt_test_sub_updated',
@@ -91,7 +90,6 @@ function subscriptionUpdatedEvent(overrides: {
         id: SUBSCRIPTION_ID,
         customer: CUSTOMER_ID,
         status: overrides.status,
-        cancel_at_period_end: overrides.cancelAtPeriodEnd ?? false,
       } as Partial<Stripe.Subscription>,
     },
   }
@@ -107,7 +105,6 @@ function subscriptionDeletedEvent(subscriptionId = SUBSCRIPTION_ID): object {
         id: subscriptionId,
         customer: CUSTOMER_ID,
         status: 'canceled',
-        cancel_at_period_end: true,
       } as Partial<Stripe.Subscription>,
     },
   }
@@ -406,9 +403,7 @@ describe('handleStripeWebhook', () => {
     // Stripe reports the subscription as still active while the cancellation
     // is merely scheduled — the paid-for period is honoured.
     await handleStripeWebhook(
-      signedRequest(
-        subscriptionUpdatedEvent({ status: 'active', cancelAtPeriodEnd: true }),
-      ),
+      signedRequest(subscriptionUpdatedEvent({ status: 'active' })),
     )
     expect((await practitionerRow()).subscription_status).toBe('active')
     expect(await appearsInSearch()).toBe(true)
