@@ -1,17 +1,12 @@
-// `subscription-sync` deep module (pure half). Maps a Stripe Event to the
-// state change that should be applied to the Practitioner row, or null when
-// the event is one we don't act on. No IO, no SDK calls, no env reads — only
-// structural narrowing over the event payload. The webhook handler at
-// /api/stripe/webhook calls this; integration tests exercise it via the
-// handler.
+// `subscription-sync` deep module (pure half). Reads which subscription a
+// Stripe Event is about, and maps a Subscription to the state change that
+// should be applied to the Practitioner row. No IO, no SDK calls, no env reads.
+// The webhook handler at /api/stripe/webhook fetches the subscription in
+// between, because the status on an event is only what was true when Stripe
+// sent it (ADR-0033).
 //
-// This is the whole ADR-0004 lifecycle for Phase 1:
-//
-//   customer.subscription.created (active)   -> active     (visible)
-//   customer.subscription.updated            -> mirrors Stripe's status
-//   customer.subscription.deleted            -> canceled   (hidden)
-//   invoice.payment_succeeded (subscription) -> active      (visible)
-//   invoice.payment_failed    (subscription) -> past_due    (still visible)
+// This is the whole ADR-0004 lifecycle for Phase 1: MiCare mirrors Stripe's
+// status.
 //
 // `past_due` stays visible on purpose: Smart Retries runs a ~3-week dunning
 // window and a failed card is usually a card problem, not a Practitioner
@@ -31,23 +26,17 @@ export type SubscriptionStateChange = {
   subscriptionStatus: SubscriptionStatus
 }
 
-// Stripe's `customer` and `subscription` fields on event objects are typed
-// as `string | Stripe.Customer | null` etc. We pre-expanded nothing on the
-// webhook side, so in practice they are bare strings — but we narrow safely
-// so a stray expansion never crashes the mapper.
-function asId(field: unknown): string | null {
-  if (typeof field === 'string') return field
-  if (field && typeof field === 'object' && 'id' in field) {
-    const id = field.id
-    return typeof id === 'string' ? id : null
-  }
-  return null
+// Nothing is expanded on the webhook side, so in practice these are bare
+// strings — but Stripe types them as either, and a stray expansion must not
+// crash the handler.
+function asId(field: string | { id: string }): string {
+  return typeof field === 'string' ? field : field.id
 }
 
 // Stripe subscription statuses that MiCare mirrors verbatim into
-// `subscription_status`. Every other Stripe status (`incomplete_expired`,
-// `paused`) has no MiCare meaning, so the row is left alone rather than
-// forced into a state ADR-0004's visibility rules never anticipated.
+// `subscription_status`. Every other Stripe status (`incomplete`,
+// `incomplete_expired`, `paused`) leaves the row alone rather than forcing it
+// into a state ADR-0004's visibility rules never anticipated.
 const MIRRORED_STATUSES = new Set<string>([
   'active',
   'trialing',
@@ -62,61 +51,33 @@ export function isMirroredStatus(
   return MIRRORED_STATUSES.has(status)
 }
 
-function fromSubscription(
+/** The change to apply, or null when Stripe's status is not one we mirror. */
+export function stateChangeOf(
   subscription: Stripe.Subscription,
-  subscriptionStatus: SubscriptionStatus,
 ): SubscriptionStateChange | null {
-  const customer = asId(subscription.customer)
-  if (!customer) return null
+  const { customer, id, status } = subscription
+  if (!isMirroredStatus(status)) return null
   return {
-    stripeCustomerId: customer,
-    stripeSubscriptionId: subscription.id,
-    subscriptionStatus,
+    stripeCustomerId: asId(customer),
+    stripeSubscriptionId: id,
+    subscriptionStatus: status,
   }
 }
 
-// A subscription invoice carries the subscription id; a one-off invoice does
-// not, and must never move a Practitioner's subscription state.
-function fromInvoice(
-  invoice: Stripe.Invoice,
-  subscriptionStatus: SubscriptionStatus,
-): SubscriptionStateChange | null {
-  const { subscription: subscriptionField } = invoice as Stripe.Invoice & {
-    subscription?: string | Stripe.Subscription | null
-  }
-  const customer = asId(invoice.customer)
-  const subscription = asId(subscriptionField)
-  if (!customer || !subscription) return null
-  return {
-    stripeCustomerId: customer,
-    stripeSubscriptionId: subscription,
-    subscriptionStatus,
-  }
-}
-
-export function mapStripeEvent(
-  event: Stripe.Event,
-): SubscriptionStateChange | null {
+/** The subscription an event is about, or null when we don't act on it. */
+export function subscriptionIdOf(event: Stripe.Event): string | null {
   switch (event.type) {
-    case 'customer.subscription.created': {
-      const subscription = event.data.object
-      if (subscription.status !== 'active') return null
-      return fromSubscription(subscription, 'active')
-    }
-    case 'customer.subscription.updated': {
-      const subscription = event.data.object
-      if (!isMirroredStatus(subscription.status)) return null
-      return fromSubscription(subscription, subscription.status)
-    }
-    // Stripe fires this when the subscription actually ends — immediately on
-    // an instant cancellation, or at period end when the Practitioner asked
-    // to cancel at period end.
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
     case 'customer.subscription.deleted':
-      return fromSubscription(event.data.object, 'canceled')
+      return event.data.object.id
     case 'invoice.payment_succeeded':
-      return fromInvoice(event.data.object, 'active')
-    case 'invoice.payment_failed':
-      return fromInvoice(event.data.object, 'past_due')
+    case 'invoice.payment_failed': {
+      // A one-off invoice has no subscription, and must never move a
+      // Practitioner's subscription state.
+      const details = event.data.object.parent?.subscription_details
+      return details ? asId(details.subscription) : null
+    }
     default:
       return null
   }
