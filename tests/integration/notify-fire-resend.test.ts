@@ -138,6 +138,31 @@ describe('Notify-Me fire (Resend boundary)', () => {
     expect(sent[0].subject).toContain('NR6 5DU')
   })
 
+  it('carries on past a failed send', async () => {
+    const sent = stubResend()
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }))
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const practitionerId = await insertVisiblePractitioner()
+    for (const name of ['one', 'two']) {
+      await insertSubscriber({
+        email: `fire-resend-${name}@example.co.uk`,
+        postcode: 'NR6 5DU',
+        point: HELLESDON,
+      })
+    }
+
+    const outcome = await onPractitionerBecameVisible(practitionerId)
+
+    expect(outcome).toEqual({ kind: 'fired', notified: 1 })
+    expect(sent).toHaveLength(1)
+    const { rows } = await db.query<{ id: string }>(
+      `select id from public.notify_subscriptions
+        where email like 'fire-resend-%' and email <> $1`,
+      [sent[0].to],
+    )
+    expect(errorLog.mock.calls.map((call) => call[1])).toEqual([rows[0].id])
+  })
+
   // ADR-0012: the unsubscribe link rides in every MiCare email, and one click
   // is the whole interaction — no auth, no confirmation step.
   it('carries an unsubscribe link that takes the consumer off the list', async () => {

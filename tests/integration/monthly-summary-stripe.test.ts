@@ -27,7 +27,6 @@ let runMonthlySummaries: typeof runFn
 let db: typeof dbApi
 let stripeModule: typeof stripeModuleNs
 
-const PRACTITIONER_EMAIL = 'ms-real@example.co.uk'
 const NOW = new Date('2026-06-13T08:00:00.000Z')
 
 // Deliberately anchored so the LOCAL created_at math would put the renewal in
@@ -43,19 +42,26 @@ beforeAll(async () => {
   stripeModule = await import('../../src/server/stripe')
 })
 
-async function seedDue(): Promise<string> {
-  await db.query('delete from public.practitioners where email = $1', [
-    PRACTITIONER_EMAIL,
-  ])
+function emailFor(n: number): string {
+  return `ms-real-${n}@example.co.uk`
+}
+
+async function cleanup(): Promise<void> {
+  await db.query(
+    "delete from public.practitioners where email like 'ms-real-%'",
+  )
+}
+
+async function seedDue(n = 1): Promise<string> {
   const result = await db.query<{ id: string }>(
     `insert into public.practitioners
        (short_id, full_name, goc_number, profession_code, email,
         verification_status, subscription_status, stripe_customer_id,
         stripe_subscription_id, created_at)
-     values ('MSREAL01', 'Real Renewer', '99-000888', 'optician', $1,
-        'verified', 'active', 'cus_ms_real', 'sub_ms_real', $2)
+     values ($1, 'Real Renewer', $2, 'optician', $3,
+        'verified', 'active', 'cus_ms_real', 'sub_ms_real', $4)
      returning id`,
-    [PRACTITIONER_EMAIL, CREATED_AT],
+    [`MSREAL0${n}`, `99-00088${n}`, emailFor(n), CREATED_AT],
   )
   return result.rows[0].id
 }
@@ -78,13 +84,11 @@ function stubStripePeriod(): ReturnType<typeof vi.fn> {
   return retrieve
 }
 
-beforeEach(seedDue)
+beforeEach(cleanup)
 
 afterEach(async () => {
   vi.restoreAllMocks()
-  await db.query('delete from public.practitioners where email = $1', [
-    PRACTITIONER_EMAIL,
-  ])
+  await cleanup()
 })
 
 describe('runMonthlySummaries (real Stripe + Resend boundary)', () => {
@@ -117,7 +121,28 @@ describe('runMonthlySummaries (real Stripe + Resend boundary)', () => {
       subject: string
       text: string
     }
-    expect(sent.to).toBe(PRACTITIONER_EMAIL)
+    expect(sent.to).toBe(emailFor(1))
     expect(sent.text).toContain('2 click-throughs')
+  })
+
+  it('carries on past a failed Stripe lookup and a failed send', async () => {
+    const ids = [await seedDue(1), await seedDue(2), await seedDue(3)]
+    // Whoever comes first loses the lookup, whoever comes second the send.
+    stubStripePeriod().mockRejectedValueOnce(new Error('Stripe is down'))
+    const fetchSpy = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const run = await runMonthlySummaries(NOW)
+
+    expect(run).toMatchObject({ sent: 1, failed: 2 })
+    const { to } = JSON.parse(fetchSpy.mock.calls[1][1]?.body as string) as {
+      to: string
+    }
+    expect(errorLog.mock.calls.map((call) => call[1]).sort()).toEqual(
+      ids.filter((_, i) => emailFor(i + 1) !== to).sort(),
+    )
   })
 })

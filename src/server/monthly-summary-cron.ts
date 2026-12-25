@@ -14,6 +14,7 @@ import { sendResendEmail } from './resend'
 export type MonthlySummaryRun = {
   candidates: number
   sent: number
+  failed: number
 }
 
 type CandidateRow = {
@@ -64,33 +65,40 @@ export async function runMonthlySummaries(
       where subscription_status in ('active', 'trialing', 'past_due')`,
   )
 
-  const run: MonthlySummaryRun = { candidates: rows.length, sent: 0 }
+  const run: MonthlySummaryRun = { candidates: rows.length, sent: 0, failed: 0 }
 
   for (const row of rows) {
-    const period = await currentBillingPeriod(
-      {
-        stripeSubscriptionId: row.stripe_subscription_id,
-        createdAt: row.created_at,
-      },
-      now,
-    )
-    if (!renewsTomorrow(period.end, now)) continue
+    // Isolated so one failed Stripe lookup or send cannot silence everyone after
+    // it. A failed send is not retried: its ledger row is already down.
+    try {
+      const period = await currentBillingPeriod(
+        {
+          stripeSubscriptionId: row.stripe_subscription_id,
+          createdAt: row.created_at,
+        },
+        now,
+      )
+      if (!renewsTomorrow(period.end, now)) continue
 
-    const clickthroughCount = await countClickthroughs(row.id, period)
+      const clickthroughCount = await countClickthroughs(row.id, period)
 
-    // Record-first (ADR-0008): the ledger write is the dedup gate, so a
-    // replayed run for the same renewal sends nothing.
-    const recorded = await db.query(
-      `insert into public.monthly_summaries
-         (practitioner_id, period_end, clickthrough_count)
-       values ($1, $2, $3)
-       on conflict (practitioner_id, period_end) do nothing`,
-      [row.id, period.end, clickthroughCount],
-    )
-    if (recorded.rowCount === 0) continue
+      // Record-first (ADR-0008): the ledger write is the dedup gate, so a
+      // replayed run for the same renewal sends nothing.
+      const recorded = await db.query(
+        `insert into public.monthly_summaries
+           (practitioner_id, period_end, clickthrough_count)
+         values ($1, $2, $3)
+         on conflict (practitioner_id, period_end) do nothing`,
+        [row.id, period.end, clickthroughCount],
+      )
+      if (recorded.rowCount === 0) continue
 
-    await deliverSummary(row, clickthroughCount, period)
-    run.sent++
+      await deliverSummary(row, clickthroughCount, period)
+      run.sent++
+    } catch (error) {
+      run.failed++
+      console.error('[cron:monthly-summary] failed', row.id, error)
+    }
   }
 
   return run

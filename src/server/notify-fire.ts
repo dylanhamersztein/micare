@@ -102,11 +102,19 @@ export async function onPractitionerBecameVisible(
     }),
   )
 
+  let notified = 0
   for (const subscriber of subscribers) {
-    await deliverNotification(subscriber, practitioner, profileUrl)
+    // Isolated so one failed send cannot silence everyone after it. It is not
+    // retried: the ledger row is already down (ADR-0013).
+    try {
+      await deliverNotification(subscriber, practitioner, profileUrl)
+      notified++
+    } catch (error) {
+      console.error('[notify-me:fire] send failed', subscriber.id, error)
+    }
   }
 
-  return { kind: 'fired', notified: subscribers.length }
+  return { kind: 'fired', notified }
 }
 
 // Mirrors the other Resend callers (alert-delivery, monthly-summary-cron): a
