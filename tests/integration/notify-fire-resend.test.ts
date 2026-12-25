@@ -106,6 +106,7 @@ async function cleanup(): Promise<void> {
 beforeEach(cleanup)
 
 afterEach(async () => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   await cleanup()
 })
@@ -161,6 +162,42 @@ describe('Notify-Me fire (Resend boundary)', () => {
       [sent[0].to],
     )
     expect(errorLog.mock.calls.map((call) => call[1])).toEqual([rows[0].id])
+  })
+
+  // The Practitioner's save waits on this loop (ADR-0013).
+  it('gives up once failed sends, not slow ones, have used the time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const statuses = [200, 500]
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 60_000)
+      return new Response(null, { status: statuses.shift() })
+    })
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const practitionerId = await insertVisiblePractitioner()
+    for (const name of ['one', 'two', 'three']) {
+      await insertSubscriber({
+        email: `fire-resend-${name}@example.co.uk`,
+        postcode: 'NR6 5DU',
+        point: HELLESDON,
+      })
+    }
+
+    const outcome = await onPractitionerBecameVisible(practitionerId)
+
+    expect(outcome).toEqual({ kind: 'fired', notified: 1 })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    const tried = fetchSpy.mock.calls.map(
+      ([, init]) => (JSON.parse(init?.body as string) as SentEmail).to,
+    )
+    const { rows } = await db.query<{ id: string }>(
+      `select id from public.notify_subscriptions
+        where email like 'fire-resend-%' and email <> all($1)`,
+      [tried],
+    )
+    expect(errorLog).toHaveBeenLastCalledWith(
+      '[notify-me:fire] gave up, not sent',
+      JSON.stringify([rows[0].id]),
+    )
   })
 
   // ADR-0012: the unsubscribe link rides in every MiCare email, and one click

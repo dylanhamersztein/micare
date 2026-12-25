@@ -30,6 +30,10 @@ export type NotifyFireOutcome =
 
 const RADIUS_MILES = 10
 
+// The Practitioner's save waits on the sends. An unreachable Resend takes about
+// 10s to fail each one, so stop once failures alone have cost this much.
+const FAILURE_BUDGET_MS = 30_000
+
 type SubscriberRow = {
   id: string
   email: string
@@ -103,7 +107,9 @@ export async function onPractitionerBecameVisible(
   )
 
   let notified = 0
-  for (const subscriber of subscribers) {
+  let failingMs = 0
+  for (const [i, subscriber] of subscribers.entries()) {
+    const startedAt = Date.now()
     // Isolated so one failed send cannot silence everyone after it. It is not
     // retried: the ledger row is already down (ADR-0013).
     try {
@@ -111,6 +117,14 @@ export async function onPractitionerBecameVisible(
       notified++
     } catch (error) {
       console.error('[notify-me:fire] send failed', subscriber.id, error)
+      failingMs += Date.now() - startedAt
+      if (failingMs > FAILURE_BUDGET_MS) {
+        console.error(
+          '[notify-me:fire] gave up, not sent',
+          JSON.stringify(subscribers.slice(i + 1).map((s) => s.id)),
+        )
+        break
+      }
     }
   }
 
