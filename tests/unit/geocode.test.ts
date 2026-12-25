@@ -451,6 +451,27 @@ describe('geocodeLocation', () => {
     },
   )
 
+  it.each([
+    ['W1', 'W1B'],
+    ['WC2', 'WC2B'],
+    ['sw1', 'SW1A'],
+    ['EC4', 'EC4A'],
+    ['W10', 'W10'],
+  ])('looks %s up as %s, and calls it what was typed', async (raw, listed) => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({
+        status: 200,
+        result: { outcode: listed, longitude: -0.14, latitude: 51.51 },
+      }),
+    )
+
+    expect((await geocodeLocation(raw)).label).toBe(raw.toUpperCase())
+    expect(fetch).toHaveBeenCalledWith(
+      `https://api.postcodes.io/outcodes/${listed}`,
+      expect.any(Object),
+    )
+  })
+
   it('says an unknown partial postcode was not found', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       jsonResponse({ status: 404, error: 'Outcode not found' }, 404),

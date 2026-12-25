@@ -41,7 +41,12 @@ export class PlaceNotFoundError extends LocationNotFoundError {
 export async function geocodePostcode(raw: string): Promise<GeocodedLocation> {
   const postcode = formatUkPostcode(raw)
   const endpoint = isUkOutcode(postcode) ? 'outcodes' : 'postcodes'
-  const url = `https://api.postcodes.io/${endpoint}/${encodeURIComponent(postcode)}`
+  // These London districts are only listed with a letter after them. B is the
+  // central one for W1 (W1A is a sorting office further east) and the WCs.
+  const lookup = /^(W1|SW1|EC[1-4]|WC[12])$/.test(postcode)
+    ? postcode + (postcode.startsWith('W') ? 'B' : 'A')
+    : postcode
+  const url = `https://api.postcodes.io/${endpoint}/${encodeURIComponent(lookup)}`
 
   const response = await fetch(url, {
     headers: { accept: 'application/json' },
