@@ -164,17 +164,19 @@ describe('Notify-Me fire (Resend boundary)', () => {
     expect(errorLog.mock.calls.map((call) => call[1])).toEqual([rows[0].id])
   })
 
-  // The Practitioner's save waits on this loop (ADR-0013).
-  it('gives up once failed sends, not slow ones, have used the time', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    const statuses = [200, 500]
-    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => {
-      vi.setSystemTime(Date.now() + 60_000)
-      return new Response(null, { status: statuses.shift() })
-    })
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+  it('carries on past a send that never answers', async () => {
+    const sent = stubResend()
+    vi.mocked(fetch).mockImplementationOnce(
+      (_, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error()))
+        }),
+    )
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal)
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(10))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const practitionerId = await insertVisiblePractitioner()
-    for (const name of ['one', 'two', 'three']) {
+    for (const name of ['one', 'two']) {
       await insertSubscriber({
         email: `fire-resend-${name}@example.co.uk`,
         postcode: 'NR6 5DU',
@@ -185,7 +187,32 @@ describe('Notify-Me fire (Resend boundary)', () => {
     const outcome = await onPractitionerBecameVisible(practitionerId)
 
     expect(outcome).toEqual({ kind: 'fired', notified: 1 })
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(sent).toHaveLength(1)
+  }, 2000)
+
+  // The Practitioner's save waits on this loop (ADR-0013).
+  it('gives up once failed sends, not slow ones, have used the time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const statuses = [200, 500, 500]
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => {
+      const status = statuses.shift()
+      vi.setSystemTime(Date.now() + (status === 200 ? 60_000 : 20_000))
+      return new Response(null, { status })
+    })
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const practitionerId = await insertVisiblePractitioner()
+    for (const name of ['one', 'two', 'three', 'four']) {
+      await insertSubscriber({
+        email: `fire-resend-${name}@example.co.uk`,
+        postcode: 'NR6 5DU',
+        point: HELLESDON,
+      })
+    }
+
+    const outcome = await onPractitionerBecameVisible(practitionerId)
+
+    expect(outcome).toEqual({ kind: 'fired', notified: 1 })
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
     const tried = fetchSpy.mock.calls.map(
       ([, init]) => (JSON.parse(init?.body as string) as SentEmail).to,
     )

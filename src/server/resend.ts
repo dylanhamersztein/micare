@@ -25,6 +25,8 @@ export async function sendResendEmail(args: {
       subject: args.subject,
       text: args.text,
     }),
+    // Without this a Resend that never answers holds the caller for 300s.
+    signal: AbortSignal.timeout(10_000),
   })
   if (!response.ok) {
     throw new Error(`Resend send failed: HTTP ${response.status}`)
