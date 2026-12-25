@@ -254,6 +254,21 @@ describe('confirmNotifySubscription', () => {
     const after = await rowsFor('notify-test-crosspurpose@example.co.uk')
     expect(after[0].confirmed_at).toBeNull()
   })
+
+  // Confirm links never expire, so an old one can be opened after opting out.
+  // It must not promise emails that will never be sent.
+  it('does not claim to confirm an unsubscribed subscription', async () => {
+    const email = 'notify-test-old-link@example.co.uk'
+    const token = await subscribeAndGetToken(email)
+    const [row] = await rowsFor(email)
+    await unsubscribeFromNotifications(
+      signNotifyToken(row.id, 'unsubscribe', NOTIFY_SECRET),
+    )
+
+    const outcome = await confirmNotifySubscription(token)
+
+    expect(outcome.kind).toBe('invalid')
+  })
 })
 
 describe('unsubscribeFromNotifications', () => {
@@ -281,18 +296,11 @@ describe('unsubscribeFromNotifications', () => {
       signNotifyToken(row.id, 'unsubscribe', NOTIFY_SECRET),
     )
 
-    mockGeocode(EC2V)
-    const again = await subscribeToNotifications({
-      email,
-      postcode: 'EC2V 6AA',
-    })
-
+    const token = await subscribeAndGetToken(email)
     const [resubmitted] = await rowsFor(email)
     expect(resubmitted.confirmed_at).toBeNull()
-    const confirmPath = again.kind === 'accepted' && again.confirmPath
-    expect(confirmPath).toBeTruthy()
 
-    await confirmNotifySubscription(tokenFrom(confirmPath || ''))
+    await confirmNotifySubscription(token)
     const [optedIn] = await rowsFor(email)
     expect(optedIn.confirmed_at).toBeInstanceOf(Date)
     expect(optedIn.unsubscribed_at).toBeNull()

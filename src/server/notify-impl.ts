@@ -48,8 +48,8 @@ export type SubscribeOutcome =
 
 export type ConfirmOutcome =
   | { kind: 'confirmed' }
-  // Bad signature, wrong purpose, or a row that has since been deleted. One
-  // outcome for all three: the page says the same thing either way.
+  // Bad signature, wrong purpose, or a row that has since been unsubscribed or
+  // deleted. One outcome for all of them: the page says the same thing.
   | { kind: 'invalid' }
 
 export type UnsubscribeOutcome = { kind: 'unsubscribed' } | { kind: 'invalid' }
@@ -69,8 +69,8 @@ export async function subscribeToNotifications(
 
   // DO UPDATE rather than DO NOTHING so the row is returned either way.
   // Re-submitting an unsubscribed row clears confirmed_at along with
-  // unsubscribed_at: anyone can type the address in, so only a click on the
-  // fresh link may opt it back in. An active row keeps its opt-in time.
+  // unsubscribed_at: anyone can type the address in, so only a click from the
+  // inbox may opt it back in. An active row keeps its opt-in time.
   const upserted = await db.query<{ id: string; confirmed_at: Date | null }>(
     `insert into public.notify_subscriptions (email, postcode, point)
      values ($1, $2, extensions.st_setsrid(
@@ -130,7 +130,8 @@ export async function confirmNotifySubscription(
   const updated = await db.query(
     `update public.notify_subscriptions
         set confirmed_at = coalesce(confirmed_at, now())
-      where id = $1`,
+      where id = $1
+        and unsubscribed_at is null`,
     [id],
   )
   if (updated.rowCount === 0) return { kind: 'invalid' }
