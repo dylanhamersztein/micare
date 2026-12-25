@@ -279,6 +279,16 @@ describe('runReVerification against the register', () => {
     expect(summary).toMatchObject({ stillVerified: 0, revoked, held: 0 })
   })
 
+  it('does not take a page it cannot read as proof that the search works', async () => {
+    stubFetch((goc) => (goc === REGISTERED.goc ? '' : working(goc)))
+    await seedVisible(REGISTERED.goc, REGISTERED.name)
+    await seedVisible(GONE[0])
+
+    const summary = await runReVerification()
+
+    expect(summary).toMatchObject({ stillVerified: 0, revoked: 0, held: 1 })
+  })
+
   it('carries on when one check cannot be saved', async () => {
     // Postgres refuses a NUL character in jsonb, so saving this page throws.
     stubFetch((goc) => (goc === GONE[1] ? '\0' : working(goc)))
@@ -289,6 +299,8 @@ describe('runReVerification against the register', () => {
     const summary = await runReVerification()
 
     expect(summary).toMatchObject({ stillVerified: 1, revoked: 1, held: 0 })
+    // Everybody else, the one that could not be saved included.
+    expect(summary.indeterminate).toBe(summary.checked - 2)
     expect(await statuses()).toEqual([
       'verified/active',
       'revoked/canceled',
