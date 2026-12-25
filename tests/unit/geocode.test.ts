@@ -294,6 +294,19 @@ describe('geocodePlace', () => {
     expect(point.otherPlaces?.map((p) => p.code)).toEqual(['sutton', 'long'])
   })
 
+  it('keeps the English name when the Welsh one is listed second', async () => {
+    mockPlaces([
+      {
+        ...place('cardiff', 'Cardiff', 'City', 'Caerdydd - Cardiff', 'CF10'),
+        name_2: 'Caerdydd',
+        name_2_lang: 'cym',
+        region: 'Wales',
+      },
+    ])
+
+    expect((await geocodePlace('Cardiff')).label).toBe('Cardiff, Wales')
+  })
+
   it('adds the outcode when two matches would read the same', async () => {
     const hayes = [
       place('west', 'Hayes', 'Other Settlement', 'Greater London', 'UB3', 5000),
