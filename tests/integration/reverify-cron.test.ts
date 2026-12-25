@@ -100,6 +100,8 @@ describe('runReVerification', () => {
 
   it('revokes, cancels billing and records a refund for a struck-off practitioner', async () => {
     const id = await seedVisible('rv-test-struck', '99-000002', 1)
+    // Nobody is revoked unless the same run finds somebody (issue #95).
+    await seedVisible('rv-test-found', '99-000001', 1)
 
     const summary = await runReVerification()
 

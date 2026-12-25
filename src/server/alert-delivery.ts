@@ -1,9 +1,10 @@
-// Delivers the daily stale-verification digest two ways (ADR-0007): always a
-// structured log line (durable audit trail in Vercel logs) and, when
-// ALERT_MOCK is false, a digest email to OPERATOR_ALERT_EMAIL via the Resend
-// REST API. Resend is called over fetch — no new npm dependency, matching the
-// "no new external dependency" decision. ALERT_MOCK (default true) keeps the
-// suite and local runs offline.
+// Delivers the operator's alerts, the daily stale-verification digest and the
+// weekly sweep's held revocations, two ways (ADR-0007): always a structured
+// log line (durable audit trail in Vercel logs) and, when ALERT_MOCK is false,
+// an email to OPERATOR_ALERT_EMAIL via the Resend REST API. Resend is called
+// over fetch — no new npm dependency, matching the "no new external
+// dependency" decision. ALERT_MOCK (default true) keeps the suite and local
+// runs offline.
 
 import { env } from '../env.server'
 import { formatStaleAlertText } from '../stale-alert'
@@ -35,4 +36,32 @@ export async function deliverStaleAlert(
     text: body,
   })
   return { channel: 'email' }
+}
+
+// The weekly sweep got "not registered" for these Practitioners but could not
+// trust the answer enough to revoke anybody (ADR-0031).
+export async function deliverHeldRevocationsAlert(
+  held: ReadonlyArray<{ short_id: string; full_name: string }>,
+  stillVerified: number,
+): Promise<void> {
+  const body = [
+    `The weekly check confirmed ${stillVerified} practitioner(s) and got "not registered" for ${held.length}:`,
+    ...held.map((p) => `- ${p.short_id} ${p.full_name}`),
+    '',
+    "Nobody was revoked or refunded, because an answer like this can mean the register's search has changed.",
+    "Look one of them up at https://str.optical.org. If they are listed, MiCare's search needs fixing. If they have left, ADR-0031 says how to revoke them.",
+  ].join('\n')
+
+  console.log(
+    '[cron:re-verify] revocations held',
+    JSON.stringify({ heldCount: held.length, body }),
+  )
+  if (env.ALERT_MOCK) return
+
+  await sendResendEmail({
+    from: 'MiCare Alerts <alerts@micare.co.uk>',
+    to: env.OPERATOR_ALERT_EMAIL!,
+    subject: `MiCare: ${held.length} revocation(s) held for you to check`,
+    text: body,
+  })
 }

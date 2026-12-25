@@ -11,6 +11,8 @@
 // One rule runs through both parsers: `not-found` is only for an answer we
 // recognise. The weekly sweep revokes and refunds on it, so anything we cannot
 // read is `ambiguous`, which leaves the Practitioner alone and asks a human.
+// "0 Results" is also what a renamed search field gets, and one page cannot
+// show which it is, so the sweep judges that from the whole run (issue #95).
 
 import { parse } from 'node-html-parser'
 import type { HTMLElement as ParsedElement } from 'node-html-parser'

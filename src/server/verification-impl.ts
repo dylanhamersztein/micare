@@ -1,11 +1,11 @@
 // Server-only implementation of the `verification` deep module. `verify` is
 // the public entry point: the signup orchestrator calls it, so does the
 // weekly re-verification cron, and so does the operator's manual re-run for a
-// stuck-pending Practitioner (ADR-0014) — the only caller that ever passes
-// `force`. It hides the GOC register scrape, the GOC_MOCK toggle, network
-// retries inside a 10s budget, and the 24h re-scrape suppression cache backed
-// by the append-only `verifications` table. Integration tests call `verify`
-// directly; src/server/signup.ts wraps it in a thin createServerFn shim.
+// stuck-pending Practitioner (ADR-0014). It hides the GOC register scrape, the
+// GOC_MOCK toggle, network retries inside a 10s budget, and the 24h re-scrape
+// suppression cache backed by the append-only `verifications` table.
+// Integration tests call `verify` directly; src/server/signup.ts wraps it in a
+// thin createServerFn shim.
 
 import { env } from '../env.server'
 import {
@@ -165,10 +165,11 @@ async function scrapeGocRegister(regNumber: string): Promise<RegisterLookup> {
 }
 
 export type VerifyOptions = {
-  // Skips the 24h suppression cache and goes to the register. Only the
-  // operator's manual re-verification (issue #10) sets this: signup and the
-  // weekly cron have no reason to re-ask a question answered hours ago, and
-  // the cache is what keeps MiCare's scrape volume off the GOC's radar.
+  // Skips the 24h suppression cache and goes to the register. The operator's
+  // manual re-verification can set this (issue #10), and the weekly cron always
+  // does: it revokes on the answer, so it needs one from today (issue #95).
+  // Signup has no reason to re-ask a question answered hours ago, and the cache
+  // is what keeps MiCare's scrape volume off the GOC's radar.
   force?: boolean
   // A prospect pressing "Try the check again" on the signup pending panel.
   // Weaker than `force`: it skips the cache only when the cached result was
