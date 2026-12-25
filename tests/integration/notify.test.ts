@@ -270,4 +270,31 @@ describe('unsubscribeFromNotifications', () => {
     const after = await rowsFor('notify-test-bye@example.co.uk')
     expect(after[0].unsubscribed_at).toBeInstanceOf(Date)
   })
+
+  // The form is public, so anyone can resubmit an address that opted out. Only
+  // a new click from the inbox may turn its emails back on (ADR-0012).
+  it('needs a new confirmation once an unsubscribed address is resubmitted', async () => {
+    const email = 'notify-test-return@example.co.uk'
+    await confirmNotifySubscription(await subscribeAndGetToken(email))
+    const [row] = await rowsFor(email)
+    await unsubscribeFromNotifications(
+      signNotifyToken(row.id, 'unsubscribe', NOTIFY_SECRET),
+    )
+
+    mockGeocode(EC2V)
+    const again = await subscribeToNotifications({
+      email,
+      postcode: 'EC2V 6AA',
+    })
+
+    const [resubmitted] = await rowsFor(email)
+    expect(resubmitted.confirmed_at).toBeNull()
+    const confirmPath = again.kind === 'accepted' && again.confirmPath
+    expect(confirmPath).toBeTruthy()
+
+    await confirmNotifySubscription(tokenFrom(confirmPath || ''))
+    const [optedIn] = await rowsFor(email)
+    expect(optedIn.confirmed_at).toBeInstanceOf(Date)
+    expect(optedIn.unsubscribed_at).toBeNull()
+  })
 })

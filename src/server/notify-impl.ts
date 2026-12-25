@@ -67,17 +67,21 @@ export async function subscribeToNotifications(
     throw error
   }
 
-  // DO UPDATE rather than DO NOTHING so the row is returned either way, and so
-  // a consumer who re-subscribes after unsubscribing is re-opted-in by
-  // confirming the fresh link (unsubscribed_at is cleared, confirmed_at is
-  // not — they still have to click through again).
+  // DO UPDATE rather than DO NOTHING so the row is returned either way.
+  // Re-submitting an unsubscribed row clears confirmed_at along with
+  // unsubscribed_at: anyone can type the address in, so only a click on the
+  // fresh link may opt it back in. An active row keeps its opt-in time.
   const upserted = await db.query<{ id: string; confirmed_at: Date | null }>(
     `insert into public.notify_subscriptions (email, postcode, point)
      values ($1, $2, extensions.st_setsrid(
        extensions.st_makepoint($3, $4), 4326
      )::extensions.geography)
      on conflict (email, postcode) do update
-       set unsubscribed_at = null,
+       set confirmed_at = case
+             when notify_subscriptions.unsubscribed_at is null
+             then notify_subscriptions.confirmed_at
+           end,
+           unsubscribed_at = null,
            point = excluded.point
      returning id, confirmed_at`,
     [input.email, input.postcode, location.longitude, location.latitude],
