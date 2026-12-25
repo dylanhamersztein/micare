@@ -278,6 +278,23 @@ describe('runReVerification against the register', () => {
     expect(summary).toMatchObject({ stillVerified: 0, revoked, held: 0 })
   })
 
+  it('carries on when one check cannot be saved', async () => {
+    // Postgres refuses a NUL character in jsonb, so saving this page throws.
+    stubFetch((goc) => (goc === GONE[1] ? '\0' : working(goc)))
+    await seedVisible(GONE[0])
+    await seedVisible(GONE[1], 'Gone Away', 5000)
+    await seedVisible(REGISTERED.goc, REGISTERED.name)
+
+    const summary = await runReVerification()
+
+    expect(summary).toMatchObject({ stillVerified: 1, revoked: 1, held: 0 })
+    expect(await statuses()).toEqual([
+      'verified/active',
+      'revoked/canceled',
+      'verified/active',
+    ])
+  })
+
   it('acts on what it has when time runs out, oldest check first', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     stubFetch((goc) => {

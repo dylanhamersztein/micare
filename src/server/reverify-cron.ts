@@ -107,43 +107,50 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
       break
     }
     summary.checked++
-    // Forced past the 24h cache: only a fresh answer says anything about
-    // whether the search works today.
-    const result = await verify(
-      p.profession_code as ProfessionCode,
-      p.full_name,
-      p.goc_number,
-      { force: true },
-    )
-
-    if (result.kind === 'found-active') {
-      await db.query(
-        `update public.practitioners
-            set last_verified_at = now(), updated_at = now()
-          where id = $1`,
-        [p.id],
+    // Isolated, because nobody is revoked until every check is done: one failed
+    // write here would otherwise lose the whole run.
+    try {
+      // Forced past the 24h cache: only a fresh answer says anything about
+      // whether the search works today.
+      const result = await verify(
+        p.profession_code as ProfessionCode,
+        p.full_name,
+        p.goc_number,
+        { force: true },
       )
-      summary.stillVerified++
-      searchWorks = true
-    } else if (result.kind === 'not-found' && result.listed) {
-      struckOff.push(p)
-      searchWorks = true
-    } else if (result.kind === 'not-found') {
-      missing.push(p)
-    } else {
-      // error | ambiguous | name-mismatch — leave untouched. The first two are
-      // a register we could not read; the third is a register that still holds
-      // this number under a name that has moved (issue #68). None of them is
-      // evidence the Practitioner left the register, and revoking cancels a
-      // subscription and issues a refund, so all three age into the stale
-      // alert for a human instead.
-      summary.indeterminate++
-      if (
-        result.kind === 'name-mismatch' ||
-        (result.kind === 'ambiguous' && result.reason)
-      ) {
+
+      if (result.kind === 'found-active') {
+        await db.query(
+          `update public.practitioners
+              set last_verified_at = now(), updated_at = now()
+            where id = $1`,
+          [p.id],
+        )
+        summary.stillVerified++
         searchWorks = true
+      } else if (result.kind === 'not-found' && result.listed) {
+        struckOff.push(p)
+        searchWorks = true
+      } else if (result.kind === 'not-found') {
+        missing.push(p)
+      } else {
+        // error | ambiguous | name-mismatch — leave untouched. The first two are
+        // a register we could not read; the third is a register that still holds
+        // this number under a name that has moved (issue #68). None of them is
+        // evidence the Practitioner left the register, and revoking cancels a
+        // subscription and issues a refund, so all three age into the stale
+        // alert for a human instead.
+        summary.indeterminate++
+        if (
+          result.kind === 'name-mismatch' ||
+          (result.kind === 'ambiguous' && result.reason)
+        ) {
+          searchWorks = true
+        }
       }
+    } catch (error) {
+      summary.indeterminate++
+      console.error('[cron:re-verify] check failed', p.id, error)
     }
   }
 
@@ -154,21 +161,22 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
   }
 
   for (const p of struckOff) {
-    await db.query(
-      `update public.practitioners
-          set verification_status = 'revoked',
-              updated_at = now()
-        where id = $1`,
-      [p.id],
-    )
-    summary.revoked++
-    // Cancel billing + notify. Isolated so one failed refund cannot abort
-    // the weekly sweep; the handler is idempotent, so a future manual replay
-    // is safe. Errors surface in the structured log for operator recovery.
+    // Isolated so one failed revocation or refund cannot abort the weekly
+    // sweep; the handler is idempotent, so a future manual replay is safe.
+    // Errors surface in the structured log for operator recovery.
     try {
+      await db.query(
+        `update public.practitioners
+            set verification_status = 'revoked',
+                updated_at = now()
+          where id = $1`,
+        [p.id],
+      )
+      summary.revoked++
+      // Cancel billing + notify.
       await handleRevocationRefund(p.id)
     } catch (error) {
-      console.error('[cron:re-verify] revocation refund failed', p.id, error)
+      console.error('[cron:re-verify] revocation or refund failed', p.id, error)
     }
   }
 
