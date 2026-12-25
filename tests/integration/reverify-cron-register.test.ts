@@ -35,15 +35,19 @@ const searchHtml = fixture('search-one-result.html')
 const noResultsHtml = fixture('search-no-results.html')
 const foundActiveHtml = fixture('found-active.html')
 const suspendedHtml = fixture('detail-suspended.html')
+const decisionHtml = fixture('detail-fitness-to-practise.html')
 
 // The registrant in the saved pages, and numbers nobody holds.
 const REGISTERED = { goc: 'D-17909', name: 'Ethan Belson' }
 const GONE = ['ZZ-950001', 'ZZ-950002', 'ZZ-950003', 'ZZ-950004']
-// The registrant in detail-suspended.html, found under an entry id of its own.
+// The registrants in the other two saved entries.
 const SUSPENDED = '01-90001'
-const suspendedSearchHtml = searchHtml
-  .replaceAll('D-17909', SUSPENDED)
-  .replaceAll('094A142D', '194A142D')
+const UNDER_DECISION = '01-90002'
+
+// The one-result page for another number, linking to an entry id of its own.
+function searchFinds(goc: string, idStart: string): string {
+  return searchHtml.replaceAll('D-17909', goc).replaceAll('094A142D', idStart)
+}
 
 let runReVerification: typeof runFn
 let db: typeof dbApi
@@ -54,13 +58,16 @@ type SentEmail = { to: string; subject: string; text: string }
 // The sweep covers every visible row in the shared database, not only the ones
 // seeded here. `search` answers null for a number the register fails on, which
 // leaves that row out of the test.
-function stubFetch(search: (goc: string) => string | null): Array<SentEmail> {
+function stubFetch(
+  search: (goc: string) => string | null,
+  emailStatus = 200,
+): Array<SentEmail> {
   const sent: Array<SentEmail> = []
   vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
     if (url === 'https://api.resend.com/emails') {
       sent.push(JSON.parse(init?.body as string) as SentEmail)
-      return new Response(null, { status: 200 })
+      return new Response(null, { status: emailStatus })
     }
     if (url === 'https://str.optical.org/registrant/list') {
       const body = JSON.parse(init?.body as string) as {
@@ -71,17 +78,17 @@ function stubFetch(search: (goc: string) => string | null): Array<SentEmail> {
         status: html === null ? 500 : 200,
       })
     }
-    return new Response(
-      url.includes('194A142D') ? suspendedHtml : foundActiveHtml,
-      { status: 200 },
-    )
+    if (url.includes('194A142D')) return new Response(suspendedHtml)
+    if (url.includes('294A142D')) return new Response(decisionHtml)
+    return new Response(foundActiveHtml)
   })
   return sent
 }
 
 function working(goc: string): string | null {
   if (goc === REGISTERED.goc) return searchHtml
-  if (goc === SUSPENDED) return suspendedSearchHtml
+  if (goc === SUSPENDED) return searchFinds(goc, '194A142D')
+  if (goc === UNDER_DECISION) return searchFinds(goc, '294A142D')
   return GONE.includes(goc) ? noResultsHtml : null
 }
 
@@ -164,6 +171,21 @@ describe('runReVerification against the register', () => {
     expect(sent.map((email) => email.to)).toEqual(['ops@example.co.uk'])
     expect(sent[0].text).toContain(`rg-test-${GONE[0]}`)
     expect(sent[0].text).toContain(REGISTERED.name)
+    // What the operator types into the register's own search.
+    expect(sent[0].text).toContain(`GOC ${REGISTERED.goc}`)
+  })
+
+  it('still logs the run when the email to the operator fails', async () => {
+    const log = vi.spyOn(console, 'log')
+    stubFetch(() => noResultsHtml, 500)
+    await seedVisible(GONE[0])
+
+    await expect(runReVerification()).rejects.toThrow('Resend')
+
+    expect(log).toHaveBeenCalledWith(
+      '[cron:re-verify]',
+      expect.stringContaining('"unchecked":0'),
+    )
   })
 
   it('does not count a cached answer as proof that the search works', async () => {
@@ -244,6 +266,7 @@ describe('runReVerification against the register', () => {
   it.each([
     ['a suspended entry', SUSPENDED, 'Gone Away', 2],
     ['an entry under another name', REGISTERED.goc, 'Somebody Else', 1],
+    ['an entry with a decision to read', UNDER_DECISION, 'Priya Lane', 1],
   ])('takes %s as proof that the search works', async (...args) => {
     const [, goc, fullName, revoked] = args
     stubFetch(working)

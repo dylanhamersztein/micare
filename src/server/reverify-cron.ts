@@ -138,7 +138,12 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
       // subscription and issues a refund, so all three age into the stale
       // alert for a human instead.
       summary.indeterminate++
-      if (result.kind === 'name-mismatch') searchWorks = true
+      if (
+        result.kind === 'name-mismatch' ||
+        (result.kind === 'ambiguous' && result.reason)
+      ) {
+        searchWorks = true
+      }
     }
   }
 
@@ -167,7 +172,11 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
     }
   }
 
-  // Last, so an email that fails to send cannot stop a revocation.
+  // Structured per-run summary — the audit trail in Vercel logs.
+  console.log('[cron:re-verify]', JSON.stringify(summary))
+
+  // Last, so an email that fails to send cannot stop a revocation or hide the
+  // summary.
   if (summary.held > 0) {
     await deliverHeldRevocationsAlert(missing, summary.stillVerified)
   }
@@ -179,8 +188,5 @@ export async function handleReVerifyCron(request: Request): Promise<Response> {
   const authError = cronAuthError(request, env.CRON_SECRET)
   if (authError) return authError
 
-  const summary = await runReVerification()
-  // Structured per-run summary — the audit trail in Vercel logs.
-  console.log('[cron:re-verify]', JSON.stringify(summary))
-  return Response.json(summary)
+  return Response.json(await runReVerification())
 }
