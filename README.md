@@ -58,6 +58,7 @@ This project uses [eslint](https://eslint.org/) and [prettier](https://prettier.
 
 ```bash
 pnpm lint
+pnpm typecheck
 pnpm format
 pnpm check
 ```
