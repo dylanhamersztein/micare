@@ -6,7 +6,14 @@ import { env } from '../env.server'
 let pool: Pool | undefined
 
 function getPool(): Pool {
-  pool ??= new Pool({ connectionString: env.DATABASE_URL })
+  if (!pool) {
+    pool = new Pool({ connectionString: env.DATABASE_URL })
+    // Node exits on an unhandled `error`. Log only the message: pg attaches the
+    // whole client, connection details included, to the error.
+    pool.on('error', (error) =>
+      console.error('[db] idle client error', error.message),
+    )
+  }
   return pool
 }
 
