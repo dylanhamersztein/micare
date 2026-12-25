@@ -13,6 +13,7 @@ import {
 import {
   ALLOWED_MIME_TYPES,
   MAX_DIMENSION,
+  MIN_DIMENSION,
   PHOTO_CONSTRAINTS_HELP,
   PHOTO_SUBJECT_HELP,
   isAllowedMimeType,
@@ -626,8 +627,10 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                     tone="error"
                     title={photoCheckMessage(photoUploadState.outcome)}
                   >
-                    Nothing was saved — your existing photo, if you have one, is
-                    untouched.
+                    {/* A lost answer can hide a photo that was saved. */}
+                    {photoUploadState.outcome === 'unknown'
+                      ? undefined
+                      : 'Nothing was saved — your existing photo, if you have one, is untouched.'}
                   </Alert>
                 </div>
               )}
@@ -711,7 +714,14 @@ async function photoToBase64(file: File): Promise<string> {
     return fileToBase64(file)
   }
 
-  const scale = Math.min(1, SHRUNK_PHOTO_SIDE / longSide)
+  // The short side stops at the minimum, or the server would refuse the result.
+  const scale = Math.min(
+    1,
+    Math.max(
+      SHRUNK_PHOTO_SIDE / longSide,
+      MIN_DIMENSION / Math.min(photo.width, photo.height),
+    ),
+  )
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(photo.width * scale)
   canvas.height = Math.round(photo.height * scale)

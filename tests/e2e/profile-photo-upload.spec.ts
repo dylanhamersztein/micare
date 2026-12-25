@@ -137,12 +137,14 @@ test('a multi-face photo shows the multi-face error', async ({ page }) => {
   await expectUpload(error).toHaveAttribute('data-outcome', 'multi-face')
 })
 
-// 4032 × 3024 is what a 12-megapixel phone camera takes, and as a PNG it is
-// also far over the request size the server accepts.
+// 4032 × 3024 is what a 12-megapixel phone camera takes. A portrait is stored
+// sideways with a note to turn it, and as a PNG this one is also far over the
+// size cap.
 test('a full-size phone photo is shrunk and accepted', async ({ page }) => {
   await signupCheckoutAndFillRequired(page)
   const phonePhoto = await sharp(photoFixturePath(SINGLE_FACE_PHOTO))
     .resize(4032, 3024)
+    .withMetadata({ orientation: 6 })
     .png()
     .toBuffer()
   expect(phonePhoto.byteLength).toBeGreaterThan(MAX_BYTES)
@@ -160,7 +162,7 @@ test('a full-size phone photo is shrunk and accepted', async ({ page }) => {
       img.naturalWidth,
       img.naturalHeight,
     ]),
-  ).toEqual([2000, 1500])
+  ).toEqual([1500, 2000])
 })
 
 test('a failed upload does not blame the photo', async ({ page }) => {
@@ -174,6 +176,7 @@ test('a failed upload does not blame the photo', async ({ page }) => {
   const error = page.getByTestId('profile-photo-error')
   await expectUpload(error).toHaveAttribute('data-outcome', 'unknown')
   await expect(error).toContainText('Please try again')
+  await expect(error).not.toContainText('Nothing was saved')
 })
 
 test('a gif upload shows unsupported-type before hitting the server', async ({
