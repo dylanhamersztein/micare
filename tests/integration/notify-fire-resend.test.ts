@@ -106,6 +106,7 @@ async function cleanup(): Promise<void> {
 beforeEach(cleanup)
 
 afterEach(async () => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   await cleanup()
 })
@@ -136,6 +137,94 @@ describe('Notify-Me fire (Resend boundary)', () => {
     )
     // The postcode this consumer subscribed with, not the Practitioner's.
     expect(sent[0].subject).toContain('NR6 5DU')
+  })
+
+  it('carries on past a failed send', async () => {
+    const sent = stubResend()
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }))
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const practitionerId = await insertVisiblePractitioner()
+    for (const name of ['one', 'two']) {
+      await insertSubscriber({
+        email: `fire-resend-${name}@example.co.uk`,
+        postcode: 'NR6 5DU',
+        point: HELLESDON,
+      })
+    }
+
+    const outcome = await onPractitionerBecameVisible(practitionerId)
+
+    expect(outcome).toEqual({ kind: 'fired', notified: 1 })
+    expect(sent).toHaveLength(1)
+    const { rows } = await db.query<{ id: string }>(
+      `select id from public.notify_subscriptions
+        where email like 'fire-resend-%' and email <> $1`,
+      [sent[0].to],
+    )
+    expect(errorLog.mock.calls.map((call) => call[1])).toEqual([rows[0].id])
+  })
+
+  it('carries on past a send that never answers', async () => {
+    const sent = stubResend()
+    vi.mocked(fetch).mockImplementationOnce(
+      (_, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error()))
+        }),
+    )
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal)
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(10))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const practitionerId = await insertVisiblePractitioner()
+    for (const name of ['one', 'two']) {
+      await insertSubscriber({
+        email: `fire-resend-${name}@example.co.uk`,
+        postcode: 'NR6 5DU',
+        point: HELLESDON,
+      })
+    }
+
+    const outcome = await onPractitionerBecameVisible(practitionerId)
+
+    expect(outcome).toEqual({ kind: 'fired', notified: 1 })
+    expect(sent).toHaveLength(1)
+  }, 2000)
+
+  // The Practitioner's save waits on this loop (ADR-0013).
+  it('gives up once failed sends, not slow ones, have used the time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const statuses = [200, 500, 500]
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => {
+      const status = statuses.shift()
+      vi.setSystemTime(Date.now() + (status === 200 ? 60_000 : 20_000))
+      return new Response(null, { status })
+    })
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const practitionerId = await insertVisiblePractitioner()
+    for (const name of ['one', 'two', 'three', 'four']) {
+      await insertSubscriber({
+        email: `fire-resend-${name}@example.co.uk`,
+        postcode: 'NR6 5DU',
+        point: HELLESDON,
+      })
+    }
+
+    const outcome = await onPractitionerBecameVisible(practitionerId)
+
+    expect(outcome).toEqual({ kind: 'fired', notified: 1 })
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
+    const tried = fetchSpy.mock.calls.map(
+      ([, init]) => (JSON.parse(init?.body as string) as SentEmail).to,
+    )
+    const { rows } = await db.query<{ id: string }>(
+      `select id from public.notify_subscriptions
+        where email like 'fire-resend-%' and email <> all($1)`,
+      [tried],
+    )
+    expect(errorLog).toHaveBeenLastCalledWith(
+      '[notify-me:fire] gave up, not sent',
+      JSON.stringify([rows[0].id]),
+    )
   })
 
   // ADR-0012: the unsubscribe link rides in every MiCare email, and one click
