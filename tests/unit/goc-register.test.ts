@@ -58,7 +58,11 @@ describe('parseGocRegisterPage', () => {
   it('returns not-found for a suspended registrant', () => {
     expect(
       parseGocRegisterPage(fixture('detail-suspended.html'), '01-90001'),
-    ).toEqual({ kind: 'not-found', registrationNumber: '01-90001' })
+    ).toEqual({
+      kind: 'not-found',
+      registrationNumber: '01-90001',
+      listed: true,
+    })
   })
 
   it.each(['Not registered', 'Registered with conditions', 'Active'])(
@@ -76,7 +80,11 @@ describe('parseGocRegisterPage', () => {
   it('returns not-found for a student, who is registered but not qualified', () => {
     expect(
       parseGocRegisterPage(fixture('detail-student.html'), 'SD-90003'),
-    ).toEqual({ kind: 'not-found', registrationNumber: 'SD-90003' })
+    ).toEqual({
+      kind: 'not-found',
+      registrationNumber: 'SD-90003',
+      listed: true,
+    })
   })
 
   it('accepts a qualified optician who is also studying', () => {
