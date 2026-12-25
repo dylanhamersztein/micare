@@ -15,6 +15,7 @@ describe('PHOTO_CHECK_OUTCOMES', () => {
       'too-small',
       'no-face',
       'multi-face',
+      'unknown',
     ])
   })
 })
@@ -25,10 +26,11 @@ describe('photoCheckMessage', () => {
     contains: ReadonlyArray<string>
   }> = [
     { outcome: 'unsupported-type', contains: ['JPEG', 'PNG', 'WebP'] },
-    { outcome: 'too-large', contains: ['5 MB', 'smaller'] },
+    { outcome: 'too-large', contains: ['3 MB', 'smaller'] },
     { outcome: 'too-small', contains: ['400', 'larger'] },
     { outcome: 'no-face', contains: ['no face', 'face'] },
     { outcome: 'multi-face', contains: ['only one', 'one face'] },
+    { outcome: 'unknown', contains: ['try again'] },
   ]
 
   for (const { outcome, contains } of cases) {

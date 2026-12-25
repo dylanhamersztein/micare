@@ -1,4 +1,6 @@
-export const MAX_BYTES = 5 * 1024 * 1024
+// Vercel refuses a request over 4.5 MB, and base64 makes the photo a third
+// larger on the way there.
+export const MAX_BYTES = 3 * 1024 * 1024
 export const MIN_DIMENSION = 400
 export const MAX_DIMENSION = 4000
 
@@ -46,12 +48,12 @@ function inWords(items: ReadonlyArray<string>): string {
 /**
  * The policy above, stated to the Practitioner uploading against it. Derived
  * rather than typed out beside the constants, so a limit cannot be raised in
- * code and left wrong on the screen.
+ * code and left wrong on the screen. The upper limits are left out because the
+ * editor shrinks a photo that is over them.
  */
 export const PHOTO_CONSTRAINTS_HELP =
   `${inWords(ALLOWED_MIME_TYPES.map((mime) => FORMAT_WORD[mime]))} · ` +
-  `up to ${MAX_BYTES / 1024 / 1024} MB · ` +
-  `between ${MIN_DIMENSION} and ${MAX_DIMENSION} pixels on each side`
+  `at least ${MIN_DIMENSION} pixels on each side`
 
 /**
  * What the photo has to be of. The dimension and size rules are machine-

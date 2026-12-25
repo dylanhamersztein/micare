@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { Client } from 'pg'
+import sharp from 'sharp'
 
 import {
   MULTI_FACE_PHOTO,
@@ -8,6 +9,7 @@ import {
   SINGLE_FACE_PHOTO,
   photoFixturePath,
 } from '../fixtures/photos'
+import { MAX_BYTES } from '../../src/photo-policy'
 
 // Every assertion below that waits on an upload is waiting on a server that
 // may be running face detection. With PHOTO_CHECK_MOCK=false the first upload
@@ -133,6 +135,45 @@ test('a multi-face photo shows the multi-face error', async ({ page }) => {
   const error = page.getByTestId('profile-photo-error')
   await expectUpload(error).toBeVisible()
   await expectUpload(error).toHaveAttribute('data-outcome', 'multi-face')
+})
+
+// 4032 × 3024 is what a 12-megapixel phone camera takes, and as a PNG it is
+// also far over the request size the server accepts.
+test('a full-size phone photo is shrunk and accepted', async ({ page }) => {
+  await signupCheckoutAndFillRequired(page)
+  const phonePhoto = await sharp(photoFixturePath(SINGLE_FACE_PHOTO))
+    .resize(4032, 3024)
+    .png()
+    .toBuffer()
+  expect(phonePhoto.byteLength).toBeGreaterThan(MAX_BYTES)
+
+  await page.getByTestId('profile-photo-input').setInputFiles({
+    name: 'phone.png',
+    mimeType: 'image/png',
+    buffer: phonePhoto,
+  })
+
+  const preview = page.getByTestId('profile-photo-preview')
+  await expectUpload(preview).toBeVisible()
+  expect(
+    await preview.evaluate((img: HTMLImageElement) => [
+      img.naturalWidth,
+      img.naturalHeight,
+    ]),
+  ).toEqual([2000, 1500])
+})
+
+test('a failed upload does not blame the photo', async ({ page }) => {
+  await signupCheckoutAndFillRequired(page)
+  await page.route('**/_serverFn/**', (route) => route.abort())
+
+  await page
+    .getByTestId('profile-photo-input')
+    .setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+
+  const error = page.getByTestId('profile-photo-error')
+  await expectUpload(error).toHaveAttribute('data-outcome', 'unknown')
+  await expect(error).toContainText('Please try again')
 })
 
 test('a gif upload shows unsupported-type before hitting the server', async ({
