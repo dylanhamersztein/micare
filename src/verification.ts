@@ -32,7 +32,13 @@ export type VerificationResult =
       registrationNumber: string
       registrantName: string
     }
-  | { kind: 'not-found'; registrationNumber: string }
+  | {
+      kind: 'not-found'
+      registrationNumber: string
+      // Set when the register does hold an entry: a suspended one, or a
+      // student's. Without it, the search simply returned nobody.
+      listed?: true
+    }
   | {
       kind: 'ambiguous'
       registrationNumber: string

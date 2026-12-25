@@ -10,12 +10,14 @@
 //   found-active -> still active: bump last_verified_at.
 //   not-found    -> struck off:   verification_status = 'revoked', which is
 //                                  itself what hides them, and the refund.
-//                                  Only once everybody has been checked, and
-//                                  only if the run shows the search works:
-//                                  the register gives the same "0 Results" for
-//                                  a search field it no longer knows (issue
-//                                  #95, ADR-0031). Otherwise nobody is revoked
-//                                  and the operator is emailed.
+//                                  This happens after the checks. Somebody the
+//                                  search returned nobody for is revoked only
+//                                  if the run shows the search works: a search
+//                                  field the register no longer knows gets the
+//                                  same "0 Results" (issue #95, ADR-0031).
+//                                  Otherwise they are held and the operator is
+//                                  emailed. A suspended or student entry was
+//                                  found, so it is never held.
 //   error/ambiguous -> transient: leave the row alone. The un-bumped
 //                                  last_verified_at ages it into the daily
 //                                  stale alert; we never hide a legitimate
@@ -33,10 +35,16 @@ import { verify } from './verification-impl'
 
 // shortcut: a fixed limit with no override, so if more than this many really do
 // leave at once every run holds them. Raise it, or add an operator route, then.
-const MAX_REVOCATIONS_PER_RUN = 3
+const MAX_MISSING_PER_RUN = 3
+
+// shortcut: one request checks everybody, so it stops here to leave time to act
+// inside Vercel's 300s default. Split it into batches when `unchecked` is not 0
+// (issue #98).
+const CHECK_BUDGET_MS = 240_000
 
 export type ReVerificationSummary = {
   checked: number
+  unchecked: number
   stillVerified: number
   revoked: number
   held: number
@@ -62,7 +70,8 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
     `select id, short_id, goc_number, full_name, profession_code,
             practice_name, practice_address_line1, practice_postcode,
             booking_link_url, verification_status, subscription_status
-       from public.practitioners`,
+       from public.practitioners
+      order by last_verified_at asc nulls first`,
   )
   const visible = rows.filter((row) =>
     isVisible({
@@ -80,14 +89,23 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
 
   const summary: ReVerificationSummary = {
     checked: 0,
+    unchecked: 0,
     stillVerified: 0,
     revoked: 0,
     held: 0,
     indeterminate: 0,
   }
-  const notFound: Array<CandidateRow> = []
+  const struckOff: Array<CandidateRow> = []
+  const missing: Array<CandidateRow> = []
+  // Set once the search has led to anybody's entry, whatever the entry said.
+  let searchWorks = false
+  const deadline = Date.now() + CHECK_BUDGET_MS
 
   for (const p of visible) {
+    if (Date.now() > deadline) {
+      summary.unchecked = visible.length - summary.checked
+      break
+    }
     summary.checked++
     // Forced past the 24h cache: only a fresh answer says anything about
     // whether the search works today.
@@ -106,8 +124,12 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
         [p.id],
       )
       summary.stillVerified++
+      searchWorks = true
+    } else if (result.kind === 'not-found' && result.listed) {
+      struckOff.push(p)
+      searchWorks = true
     } else if (result.kind === 'not-found') {
-      notFound.push(p)
+      missing.push(p)
     } else {
       // error | ambiguous | name-mismatch — leave untouched. The first two are
       // a register we could not read; the third is a register that still holds
@@ -116,21 +138,17 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
       // subscription and issues a refund, so all three age into the stale
       // alert for a human instead.
       summary.indeterminate++
+      if (result.kind === 'name-mismatch') searchWorks = true
     }
   }
 
-  if (notFound.length === 0) return summary
-
-  if (
-    summary.stillVerified === 0 ||
-    notFound.length > MAX_REVOCATIONS_PER_RUN
-  ) {
-    summary.held = notFound.length
-    await deliverHeldRevocationsAlert(notFound, summary.stillVerified)
-    return summary
+  if (searchWorks && missing.length <= MAX_MISSING_PER_RUN) {
+    struckOff.push(...missing)
+  } else {
+    summary.held = missing.length
   }
 
-  for (const p of notFound) {
+  for (const p of struckOff) {
     await db.query(
       `update public.practitioners
           set verification_status = 'revoked',
@@ -147,6 +165,11 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
     } catch (error) {
       console.error('[cron:re-verify] revocation refund failed', p.id, error)
     }
+  }
+
+  // Last, so an email that fails to send cannot stop a revocation.
+  if (summary.held > 0) {
+    await deliverHeldRevocationsAlert(missing, summary.stillVerified)
   }
 
   return summary

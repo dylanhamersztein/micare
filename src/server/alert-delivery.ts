@@ -38,17 +38,17 @@ export async function deliverStaleAlert(
   return { channel: 'email' }
 }
 
-// The weekly sweep got "not registered" for these Practitioners but could not
-// trust the answer enough to revoke anybody (ADR-0031).
+// The weekly sweep could not find these Practitioners on the register, and could
+// not trust that answer enough to revoke them (ADR-0031).
 export async function deliverHeldRevocationsAlert(
   held: ReadonlyArray<{ short_id: string; full_name: string }>,
   stillVerified: number,
 ): Promise<void> {
   const body = [
-    `The weekly check confirmed ${stillVerified} practitioner(s) and got "not registered" for ${held.length}:`,
+    `The weekly check confirmed ${stillVerified} practitioner(s) and could not find ${held.length} on the GOC register:`,
     ...held.map((p) => `- ${p.short_id} ${p.full_name}`),
     '',
-    "Nobody was revoked or refunded, because an answer like this can mean the register's search has changed.",
+    "None of them was revoked or refunded, because an answer like this can mean the register's search has changed.",
     "Look one of them up at https://str.optical.org. If they are listed, MiCare's search needs fixing. If they have left, ADR-0031 says how to revoke them.",
   ].join('\n')
 

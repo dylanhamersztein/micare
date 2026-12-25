@@ -129,7 +129,11 @@ export function parseGocRegisterPage(
     kind: 'ambiguous',
     registrationNumber: regNumber,
   } as const
-  const notFound = { kind: 'not-found', registrationNumber: regNumber } as const
+  const notFound = {
+    kind: 'not-found',
+    registrationNumber: regNumber,
+    listed: true,
+  } as const
 
   const card = parse(html).querySelector('div.card-body')
   if (!card) return ambiguous

@@ -34,10 +34,16 @@ function fixture(name: string): string {
 const searchHtml = fixture('search-one-result.html')
 const noResultsHtml = fixture('search-no-results.html')
 const foundActiveHtml = fixture('found-active.html')
+const suspendedHtml = fixture('detail-suspended.html')
 
 // The registrant in the saved pages, and numbers nobody holds.
 const REGISTERED = { goc: 'D-17909', name: 'Ethan Belson' }
 const GONE = ['ZZ-950001', 'ZZ-950002', 'ZZ-950003', 'ZZ-950004']
+// The registrant in detail-suspended.html, found under an entry id of its own.
+const SUSPENDED = '01-90001'
+const suspendedSearchHtml = searchHtml
+  .replaceAll('D-17909', SUSPENDED)
+  .replaceAll('094A142D', '194A142D')
 
 let runReVerification: typeof runFn
 let db: typeof dbApi
@@ -65,17 +71,25 @@ function stubFetch(search: (goc: string) => string | null): Array<SentEmail> {
         status: html === null ? 500 : 200,
       })
     }
-    return new Response(foundActiveHtml, { status: 200 })
+    return new Response(
+      url.includes('194A142D') ? suspendedHtml : foundActiveHtml,
+      { status: 200 },
+    )
   })
   return sent
 }
 
 function working(goc: string): string | null {
   if (goc === REGISTERED.goc) return searchHtml
+  if (goc === SUSPENDED) return suspendedSearchHtml
   return GONE.includes(goc) ? noResultsHtml : null
 }
 
-async function seedVisible(goc: string, fullName = 'Gone Away'): Promise<void> {
+async function seedVisible(
+  goc: string,
+  fullName = 'Gone Away',
+  lastVerifiedDaysAgo = 7,
+): Promise<void> {
   const shortId = `rg-test-${goc}`
   await db.query(
     `insert into public.practitioners
@@ -86,8 +100,15 @@ async function seedVisible(goc: string, fullName = 'Gone Away'): Promise<void> {
      values ($1, $2, $3, 'optician', $4,
         'RG Practice', '1 Register Street', 'EC2V 6AA',
         'https://example.co.uk/book', 'verified', 'active',
-        $5, now() - interval '7 days')`,
-    [shortId, fullName, goc, `${shortId}@example.com`, `sub_${shortId}`],
+        $5, now() - make_interval(days => $6))`,
+    [
+      shortId,
+      fullName,
+      goc,
+      `${shortId}@example.com`,
+      `sub_${shortId}`,
+      lastVerifiedDaysAgo,
+    ],
   )
 }
 
@@ -121,6 +142,7 @@ beforeAll(async () => {
 
 beforeEach(cleanup)
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 afterAll(cleanup)
@@ -198,5 +220,59 @@ describe('runReVerification against the register', () => {
     expect(sent.map((email) => email.to).sort()).toEqual(
       gone.map((goc) => `rg-test-${goc}@example.com`),
     )
+  })
+
+  // "Suspended" is read off their own entry, so no fault in the search can
+  // explain it.
+  it('revokes a suspended Practitioner even when the missing are held', async () => {
+    const sent = stubFetch(working)
+    await seedVisible(SUSPENDED)
+    for (const goc of GONE) await seedVisible(goc)
+
+    const summary = await runReVerification()
+
+    expect(summary).toMatchObject({ stillVerified: 0, revoked: 1, held: 4 })
+    expect(await statuses()).toEqual([
+      'revoked/canceled',
+      ...Array(4).fill('verified/active'),
+    ])
+    const alert = sent.find((email) => email.to === 'ops@example.co.uk')
+    expect(alert?.text).toContain(`rg-test-${GONE[0]}`)
+    expect(alert?.text).not.toContain(`rg-test-${SUSPENDED}`)
+  })
+
+  it.each([
+    ['a suspended entry', SUSPENDED, 'Gone Away', 2],
+    ['an entry under another name', REGISTERED.goc, 'Somebody Else', 1],
+  ])('takes %s as proof that the search works', async (...args) => {
+    const [, goc, fullName, revoked] = args
+    stubFetch(working)
+    await seedVisible(goc, fullName)
+    await seedVisible(GONE[0])
+
+    const summary = await runReVerification()
+
+    expect(summary).toMatchObject({ stillVerified: 0, revoked, held: 0 })
+  })
+
+  it('acts on what it has when time runs out, oldest check first', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    stubFetch((goc) => {
+      if (goc === GONE[0]) vi.setSystemTime(Date.now() + 10 * 60_000)
+      return working(goc)
+    })
+    await seedVisible(GONE[1], 'Gone Away', 7)
+    await seedVisible(GONE[0], 'Gone Away', 5000)
+    await seedVisible(REGISTERED.goc, REGISTERED.name, 5001)
+
+    const summary = await runReVerification()
+
+    expect(summary).toMatchObject({ stillVerified: 1, revoked: 1, held: 0 })
+    expect(summary.unchecked).toBeGreaterThanOrEqual(1)
+    expect(await statuses()).toEqual([
+      'verified/active',
+      'revoked/canceled',
+      'verified/active',
+    ])
   })
 })
