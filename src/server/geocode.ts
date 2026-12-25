@@ -86,6 +86,10 @@ type PlaceRow = {
   county_unitary: string | null
   district_borough: string | null
   region: string
+  min_eastings: number
+  max_eastings: number
+  min_northings: number
+  max_northings: number
   longitude?: number
   latitude?: number
 }
@@ -95,11 +99,15 @@ const MAX_OTHER_PLACES = 5
 // Welsh rows carry both languages: name_1 "Casnewydd", name_2 "Newport", in
 // "Casnewydd - Newport".
 function placeLabel(place: PlaceRow): string {
-  const name = place.name_2_lang === 'eng' ? place.name_2 : place.name_1
+  const name = (place.name_2_lang === 'eng' && place.name_2) || place.name_1
   const county = (place.county_unitary ?? place.district_borough)
     ?.split(' - ')
     .at(-1)
-  const area = county && county !== name ? county : place.region
+  // Whole words, so "Bristol, City of Bristol" is a repeat and "Lincoln,
+  // Lincolnshire" is not.
+  const area = [county, place.region].find(
+    (candidate) => candidate && !` ${candidate} `.includes(` ${name} `),
+  )
   return [name, area].filter(Boolean).join(', ')
 }
 
@@ -125,6 +133,13 @@ function placeRank(place: PlaceRow, query: string): number {
   return 3
 }
 
+function placeArea(place: PlaceRow): number {
+  return (
+    (place.max_eastings - place.min_eastings) *
+    (place.max_northings - place.min_northings)
+  )
+}
+
 export async function geocodePlace(
   raw: string,
   placeCode?: string,
@@ -148,10 +163,11 @@ export async function geocodePlace(
   }
 
   const body = (await response.json()) as { result?: Array<PlaceRow> | null }
-  // The sort is stable, so equal ranks keep postcodes.io's own order, which
-  // puts exact names first.
+  // Size settles equal ranks: postcodes.io lists the Aberdeenshire Blackburn
+  // ahead of the Lancashire one.
   const places = (body.result ?? []).sort(
-    (a, b) => placeRank(a, query) - placeRank(b, query),
+    (a, b) =>
+      placeRank(a, query) - placeRank(b, query) || placeArea(b) - placeArea(a),
   )
   const chosen =
     places.find((place) => place.code === placeCode) ?? places.at(0)

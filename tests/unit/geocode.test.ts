@@ -22,6 +22,7 @@ function place(
   localType: string,
   county: string | null,
   outcode: string,
+  metresAcross = 1000,
 ) {
   return {
     code,
@@ -33,6 +34,10 @@ function place(
     county_unitary: county,
     district_borough: null as string | null,
     region: 'England',
+    min_eastings: 0,
+    max_eastings: metresAcross,
+    min_northings: 0,
+    max_northings: metresAcross,
     longitude: -1,
     latitude: 52,
   }
@@ -276,14 +281,42 @@ describe('geocodePlace', () => {
     expect((await geocodePlace('Kingston')).otherPlaces).toHaveLength(5)
   })
 
-  it('ranks a town that only contains the search below one that starts with it', async () => {
+  it('ranks a town that only contains the search below any that start with it', async () => {
     mockPlaces([
-      place('long', 'Long Sutton', 'Town', 'Lincolnshire', 'PE12'),
       place('sutton', 'Sutton', 'Other Settlement', 'Greater London', 'SM1'),
+      place('long', 'Long Sutton', 'Town', 'Lincolnshire', 'PE12'),
+      place('ashfield', 'Sutton in Ashfield', 'Town', 'Notts', 'NG17'),
     ])
 
-    expect((await geocodePlace('Sutton')).label).toBe('Sutton, Greater London')
+    const point = await geocodePlace('Sutton')
+
+    expect(point.label).toBe('Sutton in Ashfield, Notts')
+    expect(point.otherPlaces?.map((p) => p.code)).toEqual(['sutton', 'long'])
   })
+
+  it('prefers the larger of two towns with one name', async () => {
+    mockPlaces([
+      place('aberdeen', 'Blackburn', 'Town', 'Aberdeenshire', 'AB21', 1500),
+      place('lancs', 'Blackburn', 'Town', 'Lancashire', 'BB1', 8000),
+    ])
+
+    expect((await geocodePlace('Blackburn')).label).toBe(
+      'Blackburn, Lancashire',
+    )
+  })
+
+  it.each([
+    ['Bristol', 'City of Bristol', 'South West', 'Bristol, South West'],
+    ['London', 'Greater London', 'London', 'London'],
+    ['Lincoln', 'Lincolnshire', 'East Midlands', 'Lincoln, Lincolnshire'],
+  ])(
+    'labels %s in %s without repeating it',
+    async (name, county, region, label) => {
+      mockPlaces([{ ...place('x', name, 'City', county, 'AA1'), region }])
+
+      expect((await geocodePlace(name)).label).toBe(label)
+    },
+  )
 
   it('still finds a city by the end of its name', async () => {
     mockPlaces([
