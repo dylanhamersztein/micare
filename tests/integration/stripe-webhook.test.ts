@@ -156,7 +156,7 @@ async function appearsInSearch(): Promise<boolean> {
         headers: { 'content-type': 'application/json' },
       }),
     )
-    const results = await searchPractitioners({
+    const { results } = await searchPractitioners({
       postcodeOrCity: LONDON.postcode,
       radiusMiles: 5,
     })

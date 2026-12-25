@@ -108,7 +108,7 @@ function Home() {
             </h2>
             <Field
               label="Postcode or city"
-              help="A full UK postcode, or the name of a town or city."
+              help="A UK postcode, or the name of a town or city."
               requirement="required"
             >
               <TextInput

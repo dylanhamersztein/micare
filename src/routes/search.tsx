@@ -13,7 +13,7 @@ import {
   TextInput,
 } from '#/components'
 import { ALLOWED_RADII_MILES } from '../search-input'
-import type { AllowedRadiusMiles } from '../search-input'
+import type { AllowedRadiusMiles, OtherPlace } from '../search-input'
 import { notifyInputSchema } from '../notify-input'
 import { search } from '../server/search'
 import { subscribeToNotifyMe } from '../server/notify'
@@ -22,20 +22,29 @@ import { formatUkPostcode, isFullUkPostcode } from '../uk-postcode'
 const searchSchema = z.object({
   q: z.string().trim().min(1).optional(),
   radius: z.union([z.literal(5), z.literal(10), z.literal(15)]).optional(),
+  place: z.string().optional(),
 })
 
 export const Route = createFileRoute('/search')({
   validateSearch: (raw) => searchSchema.parse(raw),
-  loaderDeps: ({ search: s }) => ({ q: s.q, radius: s.radius }),
+  loaderDeps: ({ search: s }) => ({
+    q: s.q,
+    radius: s.radius,
+    place: s.place,
+  }),
   loader: async ({ deps }) => {
     if (!deps.q || !deps.radius) {
       return { kind: 'idle' as const }
     }
     try {
-      const results = await search({
-        data: { postcodeOrCity: deps.q, radiusMiles: deps.radius },
+      const outcome = await search({
+        data: {
+          postcodeOrCity: deps.q,
+          placeCode: deps.place,
+          radiusMiles: deps.radius,
+        },
       })
-      return { kind: 'ok' as const, results }
+      return { kind: 'ok' as const, ...outcome }
     } catch (error) {
       const name = (error as Error).name
       if (
@@ -221,9 +230,13 @@ function NotifyMeForm({ searchedFor }: { searchedFor: string }) {
 // radius means exactly one thing, and saying so plainly is the proposition.
 function EmptyResults({
   searchedFor,
+  place,
+  location,
   radiusMiles,
 }: {
   searchedFor: string
+  place: string | undefined
+  location: string
   radiusMiles: AllowedRadiusMiles
 }) {
   const wider = ALLOWED_RADII_MILES.filter((miles) => miles > radiusMiles)
@@ -231,11 +244,10 @@ function EmptyResults({
   return (
     <div data-testid="search-empty">
       <p className={EYEBROW_CLASSES}>
-        0 results · {searchedFor} · within {radiusMiles} miles
+        0 results · {location} · within {radiusMiles} miles
       </p>
       <h2 className="mt-3 font-serif text-h1 font-medium tracking-tightest text-balance">
-        No verified Practitioner within {radiusMiles} miles of {searchedFor} —
-        yet.
+        No verified Practitioner within {radiusMiles} miles of {location} — yet.
       </h2>
       <p className="mt-4 max-w-[56ch] text-text-body">
         We only list Practitioners we have checked against the General Optical
@@ -251,7 +263,7 @@ function EmptyResults({
             <Link
               key={miles}
               to="/search"
-              search={{ q: searchedFor, radius: miles }}
+              search={{ q: searchedFor, radius: miles, place }}
               className={STANDALONE_LINK_CLASSES}
             >
               Search {miles} miles instead
@@ -259,6 +271,46 @@ function EmptyResults({
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+// Several places can share a name, and ranking alone cannot tell which Richmond
+// was meant.
+function OtherPlaces({
+  searchedFor,
+  location,
+  radiusMiles,
+  places,
+}: {
+  searchedFor: string
+  location: string
+  radiusMiles: AllowedRadiusMiles
+  places: Array<OtherPlace>
+}) {
+  return (
+    <div className="mb-7" data-testid="search-other-places">
+      <p className="text-text-body">
+        Searching around {location}. Not the place you meant? Try one of these,
+        or search by postcode.
+      </p>
+      <ul className="flex flex-wrap gap-x-7 gap-y-1">
+        {places.map((place) => (
+          <li key={place.code}>
+            <Link
+              to="/search"
+              search={{
+                q: searchedFor,
+                radius: radiusMiles,
+                place: place.code,
+              }}
+              className={STANDALONE_LINK_CLASSES}
+            >
+              {place.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -273,8 +325,10 @@ function SearchPage() {
 
   function onSubmit(event: React.FormEvent) {
     event.preventDefault()
+    const q = query.trim()
     void navigate({
-      search: { q: query.trim(), radius },
+      // A picked place survives a change of radius, but not a new search.
+      search: { q, radius, place: q === params.q ? params.place : undefined },
     })
   }
 
@@ -350,9 +404,19 @@ function SearchPage() {
             </Alert>
           </div>
         )}
+        {loaderData.kind === 'ok' && loaderData.otherPlaces.length > 0 && (
+          <OtherPlaces
+            searchedFor={params.q ?? ''}
+            location={loaderData.location}
+            radiusMiles={params.radius ?? 5}
+            places={loaderData.otherPlaces}
+          />
+        )}
         {loaderData.kind === 'ok' && loaderData.results.length === 0 && (
           <EmptyResults
             searchedFor={params.q ?? ''}
+            place={params.place}
+            location={loaderData.location}
             radiusMiles={params.radius ?? 5}
           />
         )}
@@ -362,8 +426,8 @@ function SearchPage() {
             <p className={EYEBROW_CLASSES}>
               {loaderData.results.length}{' '}
               {loaderData.results.length === 1 ? 'result' : 'results'} ·{' '}
-              {params.q} · within {params.radius} miles · all listings
-              re-checked weekly
+              {loaderData.location} · within {params.radius} miles · all
+              listings re-checked weekly
             </p>
             <ul className="mt-3 overflow-hidden rounded-md border border-border bg-surface-raised">
               {loaderData.results.map((practitioner) => (

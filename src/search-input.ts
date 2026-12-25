@@ -9,10 +9,20 @@ export type AllowedRadiusMiles = (typeof ALLOWED_RADII_MILES)[number]
 
 export const searchInputSchema = z.object({
   postcodeOrCity: z.string().trim().min(1),
+  // Which of several places sharing a name the consumer picked.
+  placeCode: z.string().optional(),
   radiusMiles: z.union([z.literal(5), z.literal(10), z.literal(15)]),
 })
 
 export type SearchInput = z.infer<typeof searchInputSchema>
+
+export type OtherPlace = { code: string; label: string }
+
+export type SearchOutcome = {
+  location: string
+  otherPlaces: Array<OtherPlace>
+  results: Array<SearchResult>
+}
 
 export type SearchResult = {
   id: string

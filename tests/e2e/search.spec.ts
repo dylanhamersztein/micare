@@ -49,3 +49,45 @@ test('search shows the no-location message for an unresolvable city name', async
   await page.goto('/search?q=Atlantisburg&radius=5')
   await expect(page.getByTestId('search-no-location')).toBeVisible()
 })
+
+test('search names the place it used, and keeps the one the consumer picks', async ({
+  page,
+}) => {
+  await page.goto('/search?q=Richmond&radius=5')
+  await expect(page.getByTestId('search-empty')).toContainText(
+    'Richmond, North Yorkshire',
+  )
+  // The form keeps the picked place only once React is attached; the empty
+  // state's form carries the marker for that.
+  await page
+    .locator('[data-testid="notify-form"][data-hydrated="true"]')
+    .waitFor()
+
+  await page
+    .getByTestId('search-other-places')
+    .getByRole('link', { name: /^Richmond upon Thames/ })
+    .click()
+
+  const results = page.getByTestId('search-results')
+  await expect(results).toContainText('Richmond upon Thames, Greater London ·')
+  await expect(results).toContainText('Marcus Owens')
+
+  await page.getByTestId('search-radius').getByText('10 miles').click()
+  await page.getByTestId('search-submit').click()
+  await expect(results).toContainText('within 10 miles')
+  await expect(results).toContainText('Richmond upon Thames, Greater London ·')
+
+  await page.getByTestId('search-query').fill('Newport')
+  await page.getByTestId('search-submit').click()
+  await expect(page.getByTestId('search-empty')).toContainText('Newport, Wales')
+})
+
+test('search by partial postcode finds Practitioners nearby', async ({
+  page,
+}) => {
+  await page.goto('/search?q=SW1A&radius=5')
+
+  const results = page.getByTestId('search-results')
+  await expect(results).toContainText('SW1A ·')
+  await expect(results).toContainText('Jane Smith')
+})
