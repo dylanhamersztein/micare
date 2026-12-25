@@ -121,6 +121,9 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
   )
   const [bio, setBio] = useState(profile.bio ?? '')
   const [photoUrl, setPhotoUrl] = useState(profile.photoUrl ?? '')
+  // Not derived from an empty photoUrl: an upload whose answer was lost leaves
+  // that empty too, and the next save would delete the stored photo.
+  const [removePhoto, setRemovePhoto] = useState(false)
   const [servicesText, setServicesText] = useState(profile.services.join(', '))
   const [languagesText, setLanguagesText] = useState(
     profile.languages.join(', '),
@@ -189,7 +192,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       openingHours: Object.keys(trimmedHours).length > 0 ? trimmedHours : null,
       byAppointmentOnly,
       bio: bio.trim() ? bio : null,
-      photoUrl: photoUrl.trim() ? photoUrl : null,
+      removePhoto,
       services,
       languages,
       accessibilityNotes: accessibilityNotes.trim() ? accessibilityNotes : null,
@@ -272,6 +275,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       }
       if (result.kind === 'ok') {
         setPhotoUrl(result.photoUrl)
+        setRemovePhoto(false)
         setPhotoUploadState({ kind: 'idle' })
       } else {
         setPhotoUploadState({ kind: 'failed', outcome: result.kind })
@@ -283,6 +287,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
 
   function onRemovePhoto() {
     setPhotoUrl('')
+    setRemovePhoto(true)
     setPhotoUploadState({ kind: 'idle' })
   }
 

@@ -18,7 +18,6 @@ const VALID_INPUT = {
   openingHours: { Monday: '9:00-17:30' },
   byAppointmentOnly: false,
   bio: null,
-  photoUrl: null,
   services: [],
   languages: [],
   accessibilityNotes: null,
@@ -60,6 +59,23 @@ async function insertEmptyPractitioner(): Promise<void> {
                'verified', now(), 'active')`,
     [TEST_SHORT_ID, TEST_GOC, TEST_EMAIL],
   )
+}
+
+const STORED_PHOTO_URL = 'https://storage.example/updt1234/photo.jpg'
+
+async function setStoredPhoto(): Promise<void> {
+  await db.query(
+    'update public.practitioners set photo_url = $2 where short_id = $1',
+    [TEST_SHORT_ID, STORED_PHOTO_URL],
+  )
+}
+
+async function storedPhoto(): Promise<string | null> {
+  const row = await db.query<{ photo_url: string | null }>(
+    'select photo_url from public.practitioners where short_id = $1',
+    [TEST_SHORT_ID],
+  )
+  return row.rows[0].photo_url
 }
 
 describe('updateProfile', () => {
@@ -128,6 +144,35 @@ describe('updateProfile', () => {
     const result = await updateProfile(TEST_EMAIL, VALID_INPUT)
 
     expect(result).toEqual({ kind: 'saved', visible: false })
+  })
+
+  // Only the upload may set a photo, because only the upload checks it.
+  it('ignores a photo URL sent with the save and keeps the stored photo', async () => {
+    await insertEmptyPractitioner()
+    await setStoredPhoto()
+    vi.mocked(fetch).mockResolvedValueOnce(geocodeOk())
+
+    const result = await updateProfile(TEST_EMAIL, {
+      ...VALID_INPUT,
+      photoUrl: 'https://elsewhere.example/unchecked.jpg',
+    })
+
+    expect(result).toEqual({ kind: 'saved', visible: true })
+    expect(await storedPhoto()).toBe(STORED_PHOTO_URL)
+  })
+
+  it('clears the stored photo when the save asks to remove it', async () => {
+    await insertEmptyPractitioner()
+    await setStoredPhoto()
+    vi.mocked(fetch).mockResolvedValueOnce(geocodeOk())
+
+    const result = await updateProfile(TEST_EMAIL, {
+      ...VALID_INPUT,
+      removePhoto: true,
+    })
+
+    expect(result).toEqual({ kind: 'saved', visible: true })
+    expect(await storedPhoto()).toBeNull()
   })
 
   it('returns postcode-not-found and does not touch the row when geocode 404s', async () => {

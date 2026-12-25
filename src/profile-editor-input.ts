@@ -74,12 +74,8 @@ export const profileEditorInputSchema = z
     openingHours: openingHoursSchema,
     byAppointmentOnly: z.boolean(),
     bio: z.string().trim().max(PROFILE_FIELD_LIMITS.bio).nullable(),
-    photoUrl: z
-      .string()
-      .trim()
-      .url()
-      .nullable()
-      .or(z.literal('').transform(() => null)),
+    // Never a URL: only the upload sets a photo, because only it checks one.
+    removePhoto: z.boolean().default(false),
     services: z.array(z.string().trim().min(1)).default([]),
     languages: z.array(z.string().trim().min(1)).default([]),
     accessibilityNotes: z
