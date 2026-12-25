@@ -254,6 +254,21 @@ describe('confirmNotifySubscription', () => {
     const after = await rowsFor('notify-test-crosspurpose@example.co.uk')
     expect(after[0].confirmed_at).toBeNull()
   })
+
+  // Confirm links never expire, so an old one can be opened after opting out.
+  // It must not promise emails that will never be sent.
+  it('does not claim to confirm an unsubscribed subscription', async () => {
+    const email = 'notify-test-old-link@example.co.uk'
+    const token = await subscribeAndGetToken(email)
+    const [row] = await rowsFor(email)
+    await unsubscribeFromNotifications(
+      signNotifyToken(row.id, 'unsubscribe', NOTIFY_SECRET),
+    )
+
+    const outcome = await confirmNotifySubscription(token)
+
+    expect(outcome.kind).toBe('invalid')
+  })
 })
 
 describe('unsubscribeFromNotifications', () => {
@@ -269,5 +284,25 @@ describe('unsubscribeFromNotifications', () => {
     expect(outcome.kind).toBe('unsubscribed')
     const after = await rowsFor('notify-test-bye@example.co.uk')
     expect(after[0].unsubscribed_at).toBeInstanceOf(Date)
+  })
+
+  // The form is public, so anyone can resubmit an address that opted out. Only
+  // a new click from the inbox may turn its emails back on (ADR-0012).
+  it('needs a new confirmation once an unsubscribed address is resubmitted', async () => {
+    const email = 'notify-test-return@example.co.uk'
+    await confirmNotifySubscription(await subscribeAndGetToken(email))
+    const [row] = await rowsFor(email)
+    await unsubscribeFromNotifications(
+      signNotifyToken(row.id, 'unsubscribe', NOTIFY_SECRET),
+    )
+
+    const token = await subscribeAndGetToken(email)
+    const [resubmitted] = await rowsFor(email)
+    expect(resubmitted.confirmed_at).toBeNull()
+
+    await confirmNotifySubscription(token)
+    const [optedIn] = await rowsFor(email)
+    expect(optedIn.confirmed_at).toBeInstanceOf(Date)
+    expect(optedIn.unsubscribed_at).toBeNull()
   })
 })
