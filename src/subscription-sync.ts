@@ -26,13 +26,6 @@ export type SubscriptionStateChange = {
   subscriptionStatus: SubscriptionStatus
 }
 
-// Nothing is expanded on the webhook side, so in practice these are bare
-// strings — but Stripe types them as either, and a stray expansion must not
-// crash the handler.
-function asId(field: string | { id: string }): string {
-  return typeof field === 'string' ? field : field.id
-}
-
 // Stripe subscription statuses that MiCare mirrors verbatim into
 // `subscription_status`. Every other Stripe status (`incomplete`,
 // `incomplete_expired`, `paused`) leaves the row alone rather than forcing it
@@ -58,7 +51,7 @@ export function stateChangeOf(
   const { customer, id, status } = subscription
   if (!isMirroredStatus(status)) return null
   return {
-    stripeCustomerId: asId(customer),
+    stripeCustomerId: typeof customer === 'string' ? customer : customer.id,
     stripeSubscriptionId: id,
     subscriptionStatus: status,
   }
@@ -71,13 +64,6 @@ export function subscriptionIdOf(event: Stripe.Event): string | null {
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted':
       return event.data.object.id
-    case 'invoice.payment_succeeded':
-    case 'invoice.payment_failed': {
-      // A one-off invoice has no subscription, and must never move a
-      // Practitioner's subscription state.
-      const details = event.data.object.parent?.subscription_details
-      return details ? asId(details.subscription) : null
-    }
     default:
       return null
   }

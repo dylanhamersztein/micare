@@ -110,21 +110,6 @@ function subscriptionDeletedEvent(subscriptionId = SUBSCRIPTION_ID): object {
   }
 }
 
-function invoicePaymentFailedEvent(): object {
-  return {
-    id: 'evt_test_invoice_failed',
-    object: 'event',
-    type: 'invoice.payment_failed',
-    data: {
-      object: {
-        id: 'in_test_failed',
-        customer: CUSTOMER_ID,
-        parent: { subscription_details: { subscription: SUBSCRIPTION_ID } },
-      } as Partial<Stripe.Invoice>,
-    },
-  }
-}
-
 // Seeded verified and profile-complete at a known point so the ADR-0004
 // visibility consequences of each lifecycle transition can be asserted
 // through `/search` rather than by re-reading the rule in the test.
@@ -344,12 +329,12 @@ describe('handleStripeWebhook', () => {
     expect(Number(ledger.rows[0].count)).toBe(1)
   })
 
-  it('on invoice.payment_failed, moves the practitioner to past_due but keeps them in search results (ADR-0004 dunning window)', async () => {
+  it('on customer.subscription.updated to past_due, moves the practitioner to past_due but keeps them in search results (ADR-0004 dunning window)', async () => {
     await seedPractitioner('active')
     stripeNow.set(SUBSCRIPTION_ID, 'past_due')
 
     const response = await handleStripeWebhook(
-      signedRequest(invoicePaymentFailedEvent()),
+      signedRequest(subscriptionUpdatedEvent({ status: 'past_due' })),
     )
 
     expect(response.status).toBe(200)
@@ -424,7 +409,13 @@ describe('handleStripeWebhook', () => {
       event: object
       expected: Stripe.Subscription.Status
     }> = [
-      { event: invoicePaymentFailedEvent(), expected: 'past_due' },
+      {
+        event: subscriptionUpdatedEvent({
+          id: 'evt_test_sub_past_due',
+          status: 'past_due',
+        }),
+        expected: 'past_due',
+      },
       {
         event: subscriptionUpdatedEvent({ status: 'unpaid' }),
         expected: 'unpaid',

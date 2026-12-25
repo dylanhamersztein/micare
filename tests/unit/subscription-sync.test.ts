@@ -20,27 +20,6 @@ describe('subscriptionIdOf', () => {
     expect(subscriptionIdOf(event(type, { id: 'sub_123' }))).toBe('sub_123')
   })
 
-  it.each(['invoice.payment_succeeded', 'invoice.payment_failed'])(
-    'reads the subscription that raised the invoice from %s',
-    (type) => {
-      const invoice = {
-        id: 'in_123',
-        parent: { subscription_details: { subscription: 'sub_123' } },
-      }
-
-      expect(subscriptionIdOf(event(type, invoice))).toBe('sub_123')
-    },
-  )
-
-  it.each(['invoice.payment_succeeded', 'invoice.payment_failed'])(
-    'returns null for %s on a one-off invoice',
-    (type) => {
-      expect(
-        subscriptionIdOf(event(type, { id: 'in_oneoff', parent: null })),
-      ).toBeNull()
-    },
-  )
-
   it('returns null for unhandled event types', () => {
     expect(
       subscriptionIdOf(event('customer.created', { id: 'cus_other' })),
