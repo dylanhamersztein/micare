@@ -13,7 +13,7 @@
 // so a revoked or lapsed listing cannot keep sending traffic through MiCare.
 
 import { DEDUP_WINDOW_MS, extractVisitor, hashVisitor } from '../click-tracking'
-import { hasMinFields, isVisible } from '../visibility'
+import { isRowVisible } from '../visibility'
 import type { SubscriptionStatus, VerificationStatus } from '../visibility'
 import { db } from './db'
 import { env } from '../env.server'
@@ -63,20 +63,9 @@ export async function recordAndRedirect(
   const row = result.rows.at(0)
   if (!row) return { kind: 'unknown' }
 
-  const visible = isVisible({
-    verificationStatus: row.verification_status,
-    subscriptionStatus: row.subscription_status,
-    minFieldsFilled: hasMinFields({
-      fullName: row.full_name,
-      practiceName: row.practice_name,
-      practiceAddressLine1: row.practice_address_line1,
-      practicePostcode: row.practice_postcode,
-      bookingLinkUrl: row.booking_link_url,
-    }),
-  })
-  // hasMinFields already requires a Booking Link, so a visible row always has
-  // one; the null check below is what proves that to the type system.
-  if (!visible || !row.booking_link_url) return { kind: 'unknown' }
+  // A visible row always has a Booking Link; the null check is what proves that
+  // to the type system.
+  if (!isRowVisible(row) || !row.booking_link_url) return { kind: 'unknown' }
 
   const hashedVisitor = hashVisitor(
     extractVisitor(request),

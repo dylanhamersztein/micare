@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { db } from '../../src/server/db'
 import { uploadPractitionerPhoto } from '../../src/server/photo-upload-impl'
-import { hasMinFields, isVisible } from '../../src/visibility'
+import { isRowVisible } from '../../src/visibility'
 import type {
   SubscriptionStatus,
   VerificationStatus,
@@ -76,18 +76,7 @@ async function isPractitionerVisible(): Promise<boolean> {
        from public.practitioners where short_id = $1`,
     [TEST_SHORT_ID],
   )
-  const row = rows[0]
-  return isVisible({
-    verificationStatus: row.verification_status,
-    subscriptionStatus: row.subscription_status,
-    minFieldsFilled: hasMinFields({
-      fullName: row.full_name,
-      practiceName: row.practice_name,
-      practiceAddressLine1: row.practice_address_line1,
-      practicePostcode: row.practice_postcode,
-      bookingLinkUrl: row.booking_link_url,
-    }),
-  })
+  return isRowVisible(rows[0])
 }
 
 describe('uploadPractitionerPhoto', () => {

@@ -11,7 +11,7 @@
 import { env } from '../env.server'
 import type { StalePractitioner } from '../stale-alert'
 import type { SubscriptionStatus, VerificationStatus } from '../visibility'
-import { hasMinFields, isVisible } from '../visibility'
+import { isRowVisible } from '../visibility'
 import { deliverStaleAlert } from './alert-delivery'
 import { cronAuthError } from './cron-auth'
 import { db } from './db'
@@ -39,26 +39,12 @@ export async function findStalePractitioners(
     [thresholdDays],
   )
 
-  return rows
-    .filter((row) =>
-      isVisible({
-        verificationStatus: row.verification_status,
-        subscriptionStatus: row.subscription_status,
-        minFieldsFilled: hasMinFields({
-          fullName: row.full_name,
-          practiceName: row.practice_name,
-          practiceAddressLine1: row.practice_address_line1,
-          practicePostcode: row.practice_postcode,
-          bookingLinkUrl: row.booking_link_url,
-        }),
-      }),
-    )
-    .map((row) => ({
-      id: row.id,
-      short_id: row.short_id,
-      full_name: row.full_name,
-      last_verified_at: row.last_verified_at,
-    }))
+  return rows.filter(isRowVisible).map((row) => ({
+    id: row.id,
+    short_id: row.short_id,
+    full_name: row.full_name,
+    last_verified_at: row.last_verified_at,
+  }))
 }
 
 export async function handleStaleAlertCron(

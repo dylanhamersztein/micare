@@ -11,7 +11,7 @@ import { milesToMeters } from '../distance'
 import { env } from '../env.server'
 import { formatNewPractitionerEmail } from '../notify-email'
 import { generateProfileUrl } from '../slug'
-import { hasMinFields, isVisible } from '../visibility'
+import { isRowVisible } from '../visibility'
 import type { SubscriptionStatus, VerificationStatus } from '../visibility'
 import { db } from './db'
 import { absoluteUrl } from './app-url'
@@ -68,20 +68,9 @@ export async function onPractitionerBecameVisible(
 
   // The same predicate `/search` and the profile page use (ADR-0002 +
   // ADR-0004), so this hook can never mail a link to a hidden profile.
-  const visible =
-    practitioner.has_point &&
-    isVisible({
-      verificationStatus: practitioner.verification_status,
-      subscriptionStatus: practitioner.subscription_status,
-      minFieldsFilled: hasMinFields({
-        fullName: practitioner.full_name,
-        practiceName: practitioner.practice_name,
-        practiceAddressLine1: practitioner.practice_address_line1,
-        practicePostcode: practitioner.practice_postcode,
-        bookingLinkUrl: practitioner.booking_link_url,
-      }),
-    })
-  if (!visible) return { kind: 'not-visible' }
+  if (!practitioner.has_point || !isRowVisible(practitioner)) {
+    return { kind: 'not-visible' }
+  }
 
   const { rows: subscribers } = await db.query<SubscriberRow>(
     `select s.id, s.email, s.postcode

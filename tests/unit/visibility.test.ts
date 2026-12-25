@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { hasMinFields, isVisible } from '../../src/visibility'
+import { hasMinFields, isRowVisible, isVisible } from '../../src/visibility'
 import type {
   SubscriptionStatus,
   VerificationStatus,
+  VisibilityRow,
 } from '../../src/visibility'
 
 const VERIFICATION_STATUSES: ReadonlyArray<VerificationStatus> = [
@@ -86,5 +87,33 @@ describe('hasMinFields', () => {
   it('is false when the full name is missing', () => {
     expect(hasMinFields({ ...complete, fullName: null })).toBe(false)
     expect(hasMinFields({ ...complete, fullName: '' })).toBe(false)
+  })
+})
+
+describe('isRowVisible', () => {
+  const visibleRow: VisibilityRow = {
+    verification_status: 'verified',
+    subscription_status: 'active',
+    full_name: 'Jane Smith',
+    practice_name: 'Smith Optical',
+    practice_address_line1: '12 Cheapside',
+    practice_postcode: 'EC2V 6AA',
+    booking_link_url: 'https://example.test/book',
+  }
+
+  it('is true for a complete, verified, paying row', () => {
+    expect(isRowVisible(visibleRow)).toBe(true)
+  })
+
+  it.each([
+    { verification_status: 'revoked' },
+    { subscription_status: 'canceled' },
+    { full_name: null },
+    { practice_name: null },
+    { practice_address_line1: null },
+    { practice_postcode: null },
+    { booking_link_url: null },
+  ] satisfies Array<Partial<VisibilityRow>>)('is false with %o', (change) => {
+    expect(isRowVisible({ ...visibleRow, ...change })).toBe(false)
   })
 })
