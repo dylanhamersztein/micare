@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { Client } from 'pg'
+import sharp from 'sharp'
 
 import {
   MULTI_FACE_PHOTO,
@@ -52,7 +53,8 @@ async function signupCheckoutAndFillRequired(
     .locator('[data-testid="signup-form"][data-hydrated="true"]')
     .waitFor()
 
-  const suffix = `${String(Date.now()).slice(-5)}${Math.floor(Math.random() * 10)}`
+  // Not the clock: parallel tests start in the same millisecond.
+  const suffix = String(Math.floor(Math.random() * 1e6)).padStart(6, '0')
   const gocNumber = `99-${suffix}`
   const email = `slice9-${suffix}@example.co.uk`
 
@@ -133,6 +135,71 @@ test('a multi-face photo shows the multi-face error', async ({ page }) => {
   const error = page.getByTestId('profile-photo-error')
   await expectUpload(error).toBeVisible()
   await expectUpload(error).toHaveAttribute('data-outcome', 'multi-face')
+})
+
+for (const { name, width, height, orientation, shrunk } of [
+  // What a 12-megapixel phone camera takes. A portrait is stored sideways with
+  // a note to turn it.
+  {
+    name: 'a full-size phone photo',
+    width: 4032,
+    height: 3024,
+    orientation: 6,
+    shrunk: [1500, 2000],
+  },
+  // As a PNG this is over the size cap, though not over the dimension limit.
+  {
+    name: 'a photo over the size cap',
+    width: 3000,
+    height: 3000,
+    orientation: 1,
+    shrunk: [2000, 2000],
+  },
+  // Shrinking the long side to 2000 would leave the short side under 400.
+  {
+    name: 'a very wide photo',
+    width: 4001,
+    height: 799,
+    orientation: 1,
+    shrunk: [2003, 400],
+  },
+]) {
+  test(`${name} is shrunk and accepted`, async ({ page }) => {
+    await signupCheckoutAndFillRequired(page)
+
+    await page.getByTestId('profile-photo-input').setInputFiles({
+      name: 'phone.png',
+      mimeType: 'image/png',
+      buffer: await sharp(photoFixturePath(SINGLE_FACE_PHOTO))
+        .resize(width, height, { fit: 'contain' })
+        .withMetadata({ orientation })
+        .png()
+        .toBuffer(),
+    })
+
+    const preview = page.getByTestId('profile-photo-preview')
+    await expectUpload(preview).toBeVisible()
+    expect(
+      await preview.evaluate((img: HTMLImageElement) => [
+        img.naturalWidth,
+        img.naturalHeight,
+      ]),
+    ).toEqual(shrunk)
+  })
+}
+
+test('a failed upload does not blame the photo', async ({ page }) => {
+  await signupCheckoutAndFillRequired(page)
+  await page.route('**/_serverFn/**', (route) => route.abort())
+
+  await page
+    .getByTestId('profile-photo-input')
+    .setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+
+  const error = page.getByTestId('profile-photo-error')
+  await expectUpload(error).toHaveAttribute('data-outcome', 'unknown')
+  await expect(error).toContainText('Please try again')
+  await expect(error).not.toContainText('Nothing was saved')
 })
 
 test('a gif upload shows unsupported-type before hitting the server', async ({

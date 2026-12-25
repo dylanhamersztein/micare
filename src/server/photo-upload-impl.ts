@@ -37,7 +37,6 @@ export type PhotoUploadInput = {
 export type PhotoUploadResult =
   | { kind: 'ok'; photoUrl: string }
   | { kind: Exclude<PhotoCheckOutcome, 'ok'> }
-  | { kind: 'unknown' }
 
 export async function uploadPractitionerPhoto(
   input: PhotoUploadInput,

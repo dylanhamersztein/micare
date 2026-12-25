@@ -13,8 +13,9 @@ import {
 } from '../../src/photo-policy'
 
 describe('photo-policy constants', () => {
-  it('caps file size at 5 MB', () => {
-    expect(MAX_BYTES).toBe(5 * 1024 * 1024)
+  it('caps file size so its base64 fits in a 4.5 MB Vercel request', () => {
+    expect(MAX_BYTES).toBe(3 * 1024 * 1024)
+    expect((MAX_BYTES * 4) / 3).toBeLessThan(4.5 * 1000 * 1000)
   })
 
   it('requires images between 400 and 4000 px on each side', () => {
@@ -87,15 +88,9 @@ describe('PHOTO_CONSTRAINTS_HELP', () => {
     expect(PHOTO_CONSTRAINTS_HELP).toContain('JPEG, PNG or WebP')
   })
 
-  it('states the size cap the policy enforces', () => {
+  it('states the minimum size the policy enforces', () => {
     expect(PHOTO_CONSTRAINTS_HELP).toContain(
-      `up to ${MAX_BYTES / 1024 / 1024} MB`,
-    )
-  })
-
-  it('states both dimension bounds the policy enforces', () => {
-    expect(PHOTO_CONSTRAINTS_HELP).toContain(
-      `between ${MIN_DIMENSION} and ${MAX_DIMENSION} pixels on each side`,
+      `at least ${MIN_DIMENSION} pixels on each side`,
     )
   })
 })

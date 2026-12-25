@@ -1,6 +1,8 @@
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { env } from '../../src/env.server'
+import { MAX_BYTES } from '../../src/photo-policy'
 import { db } from '../../src/server/db'
 import { uploadPractitionerPhoto } from '../../src/server/photo-upload-impl'
 import { isRowVisible } from '../../src/visibility'
@@ -8,6 +10,7 @@ import type {
   SubscriptionStatus,
   VerificationStatus,
 } from '../../src/visibility'
+import { SINGLE_FACE_PHOTO, photoFixturePath } from '../fixtures/photos'
 
 const TEST_GOC = '99-300001'
 const TEST_EMAIL = 'photo-test@example.co.uk'
@@ -130,15 +133,21 @@ describe('uploadPractitionerPhoto', () => {
     expect(stored).toMatchObject({ format: 'jpeg', width: 600, height: 800 })
   })
 
-  it('stores a WebP as a JPEG, which the face detector can read', async () => {
-    const webp = await sharp(await makePngBuffer(800, 800))
+  // The mock never decodes the photo, so only the real detector can notice a
+  // format it cannot read.
+  it('stores a WebP as a JPEG, which the real face detector can read', async () => {
+    const webp = await sharp(photoFixturePath(SINGLE_FACE_PHOTO))
       .webp()
       .toBuffer()
 
-    const stored = await sharp(await storedPhoto(webp, 'me.webp')).metadata()
-
-    expect(stored.format).toBe('jpeg')
-  })
+    env.PHOTO_CHECK_MOCK = false
+    try {
+      const stored = await sharp(await storedPhoto(webp, 'me.webp')).metadata()
+      expect(stored.format).toBe('jpeg')
+    } finally {
+      env.PHOTO_CHECK_MOCK = true
+    }
+  }, 120_000)
 
   it('puts a transparent PNG on white, not black', async () => {
     const cutOut = await sharp({
@@ -201,10 +210,10 @@ describe('uploadPractitionerPhoto', () => {
     expect(row.rows[0].photo_url).toBeNull()
   })
 
-  it('returns too-large when the decoded byte size exceeds 5 MB', async () => {
-    // A 5.5 MB buffer of any contents — MIME check passes (we say png), byte
-    // check fails before sharp is even asked to decode.
-    const buffer = Buffer.alloc(5.5 * 1024 * 1024, 0)
+  it('returns too-large when the decoded byte size exceeds the cap', async () => {
+    // Any contents will do: the byte check fails before sharp is even asked
+    // to decode.
+    const buffer = Buffer.alloc(MAX_BYTES + 1, 0)
     const result = await uploadPractitionerPhoto({
       email: TEST_EMAIL,
       fileBase64: asBase64(buffer),

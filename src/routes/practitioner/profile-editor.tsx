@@ -12,10 +12,12 @@ import {
 } from '#/components'
 import {
   ALLOWED_MIME_TYPES,
-  MAX_BYTES,
+  MAX_DIMENSION,
+  MIN_DIMENSION,
   PHOTO_CONSTRAINTS_HELP,
   PHOTO_SUBJECT_HELP,
   isAllowedMimeType,
+  isWithinByteSize,
 } from '../../photo-policy'
 import { photoCheckMessage } from '../../photo-check-result'
 import type { PhotoCheckOutcome } from '../../photo-check-result'
@@ -251,14 +253,16 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       setPhotoUploadState({ kind: 'failed', outcome: 'unsupported-type' })
       return
     }
-    if (file.size > MAX_BYTES) {
-      setPhotoUploadState({ kind: 'failed', outcome: 'too-large' })
-      return
-    }
 
     setPhotoUploadState({ kind: 'uploading' })
+    let fileBase64: string
     try {
-      const fileBase64 = await fileToBase64(file)
+      fileBase64 = await photoToBase64(file)
+    } catch {
+      setPhotoUploadState({ kind: 'failed', outcome: 'unsupported-type' })
+      return
+    }
+    try {
       const result = await submitProfilePhoto({
         data: { fileBase64, filename: file.name },
       })
@@ -269,16 +273,11 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       if (result.kind === 'ok') {
         setPhotoUrl(result.photoUrl)
         setPhotoUploadState({ kind: 'idle' })
-      } else if (result.kind === 'unknown') {
-        setPhotoUploadState({
-          kind: 'failed',
-          outcome: 'unsupported-type',
-        })
       } else {
         setPhotoUploadState({ kind: 'failed', outcome: result.kind })
       }
     } catch {
-      setPhotoUploadState({ kind: 'failed', outcome: 'unsupported-type' })
+      setPhotoUploadState({ kind: 'failed', outcome: 'unknown' })
     }
   }
 
@@ -628,8 +627,10 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                     tone="error"
                     title={photoCheckMessage(photoUploadState.outcome)}
                   >
-                    Nothing was saved — your existing photo, if you have one, is
-                    untouched.
+                    {/* A lost answer can hide a photo that was saved. */}
+                    {photoUploadState.outcome === 'unknown'
+                      ? undefined
+                      : 'Nothing was saved — your existing photo, if you have one, is untouched.'}
                   </Alert>
                 </div>
               )}
@@ -697,6 +698,40 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       </form>
     </main>
   )
+}
+
+const SHRUNK_PHOTO_SIDE = 2000
+
+/**
+ * The photo as the server takes it. Phone cameras go past both upper limits, so
+ * a photo over either one is redrawn smaller; any other goes up untouched.
+ * Rejects when the browser cannot read the file as an image.
+ */
+async function photoToBase64(file: File): Promise<string> {
+  const photo = await createImageBitmap(file)
+  const longSide = Math.max(photo.width, photo.height)
+  if (isWithinByteSize(file.size) && longSide <= MAX_DIMENSION) {
+    return fileToBase64(file)
+  }
+
+  // The short side stops at the minimum, or the server would refuse the result.
+  const scale = Math.min(
+    1,
+    Math.max(
+      SHRUNK_PHOTO_SIDE / longSide,
+      MIN_DIMENSION / Math.min(photo.width, photo.height),
+    ),
+  )
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(photo.width * scale)
+  canvas.height = Math.round(photo.height * scale)
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('No canvas context')
+  // JPEG has no transparency, and a canvas would make it black.
+  context.fillStyle = 'white'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(photo, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg').split(',')[1]
 }
 
 async function fileToBase64(file: File): Promise<string> {
