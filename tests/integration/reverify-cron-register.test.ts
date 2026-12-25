@@ -227,7 +227,8 @@ describe('runReVerification against the register', () => {
   })
 
   it('revokes a few when the same run finds somebody else', async () => {
-    const sent = stubFetch(working)
+    // Every notice fails to send: one failure must not stop the next person.
+    const sent = stubFetch(working, 500)
     const gone = GONE.slice(0, 3)
     for (const goc of gone) await seedVisible(goc)
     await seedVisible(REGISTERED.goc, REGISTERED.name)
