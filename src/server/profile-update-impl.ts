@@ -12,7 +12,7 @@ import type { z } from 'zod'
 
 import { profileEditorInputSchema } from '../profile-editor-input'
 import type { ProfileEditorInput } from '../profile-editor-input'
-import { hasMinFields, isVisible } from '../visibility'
+import { isRowVisible } from '../visibility'
 import type { SubscriptionStatus, VerificationStatus } from '../visibility'
 import { db } from './db'
 import { PostcodeNotFoundError, geocodePostcode } from './geocode'
@@ -59,6 +59,10 @@ export async function updateProfile(
     verification_status: VerificationStatus
     subscription_status: SubscriptionStatus
     full_name: string
+    practice_name: string | null
+    practice_address_line1: string | null
+    practice_postcode: string | null
+    booking_link_url: string | null
   }>(
     `update public.practitioners
         set practice_name           = $2,
@@ -81,7 +85,9 @@ export async function updateProfile(
             accepting_new_patients  = $18,
             updated_at              = now()
       where lower(email) = lower($1)
-      returning id, verification_status, subscription_status, full_name`,
+      returning id, verification_status, subscription_status, full_name,
+                practice_name, practice_address_line1, practice_postcode,
+                booking_link_url`,
     [
       email.trim(),
       input.practiceName,
@@ -109,17 +115,7 @@ export async function updateProfile(
     return { kind: 'unknown' }
   }
 
-  const visible = isVisible({
-    verificationStatus: row.verification_status,
-    subscriptionStatus: row.subscription_status,
-    minFieldsFilled: hasMinFields({
-      fullName: row.full_name,
-      practiceName: input.practiceName,
-      practiceAddressLine1: input.practiceAddressLine1,
-      practicePostcode: input.practicePostcode,
-      bookingLinkUrl: input.bookingLinkUrl,
-    }),
-  })
+  const visible = isRowVisible(row)
 
   // The "Practitioner becomes visible" moment (issue #18). The hook is
   // fire-once by its own ledger, so calling it on every visible save is safe;

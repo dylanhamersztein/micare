@@ -64,3 +64,29 @@ export function hasMinFields({
     bookingLinkUrl,
   )
 }
+
+export type VisibilityRow = {
+  verification_status: VerificationStatus
+  subscription_status: SubscriptionStatus
+  full_name: string | null
+  practice_name: string | null
+  practice_address_line1: string | null
+  practice_postcode: string | null
+  booking_link_url: string | null
+}
+
+// The one mapping from `practitioners` columns to the rule above, so callers
+// holding a row cannot each check a different set of fields (ADR-0024).
+export function isRowVisible(row: VisibilityRow): boolean {
+  return isVisible({
+    verificationStatus: row.verification_status,
+    subscriptionStatus: row.subscription_status,
+    minFieldsFilled: hasMinFields({
+      fullName: row.full_name,
+      practiceName: row.practice_name,
+      practiceAddressLine1: row.practice_address_line1,
+      practicePostcode: row.practice_postcode,
+      bookingLinkUrl: row.booking_link_url,
+    }),
+  })
+}

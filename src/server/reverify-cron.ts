@@ -26,7 +26,7 @@
 import { env } from '../env.server'
 import type { ProfessionCode } from '../verification'
 import type { SubscriptionStatus, VerificationStatus } from '../visibility'
-import { hasMinFields, isVisible } from '../visibility'
+import { isRowVisible } from '../visibility'
 import { deliverHeldRevocationsAlert } from './alert-delivery'
 import { cronAuthError } from './cron-auth'
 import { db } from './db'
@@ -73,19 +73,7 @@ export async function runReVerification(): Promise<ReVerificationSummary> {
        from public.practitioners
       order by last_verified_at asc nulls first`,
   )
-  const visible = rows.filter((row) =>
-    isVisible({
-      verificationStatus: row.verification_status,
-      subscriptionStatus: row.subscription_status,
-      minFieldsFilled: hasMinFields({
-        fullName: row.full_name,
-        practiceName: row.practice_name,
-        practiceAddressLine1: row.practice_address_line1,
-        practicePostcode: row.practice_postcode,
-        bookingLinkUrl: row.booking_link_url,
-      }),
-    }),
-  )
+  const visible = rows.filter(isRowVisible)
 
   const summary: ReVerificationSummary = {
     checked: 0,
