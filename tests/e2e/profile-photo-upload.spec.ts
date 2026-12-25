@@ -171,7 +171,7 @@ for (const { name, width, height, orientation, shrunk } of [
       name: 'phone.png',
       mimeType: 'image/png',
       buffer: await sharp(photoFixturePath(SINGLE_FACE_PHOTO))
-        .resize(width, height, { fit: 'fill' })
+        .resize(width, height, { fit: 'contain' })
         .withMetadata({ orientation })
         .png()
         .toBuffer(),
