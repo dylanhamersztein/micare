@@ -3,15 +3,18 @@
 // `fetch` boundary, never the function itself.
 //
 // Two resolution paths share a single output shape so callers don't need to
-// branch: `geocodePostcode` for UK postcodes, `geocodePlace` for city/town
-// names. `geocodeLocation` is the dispatcher used by `searchPractitioners`.
+// branch: `geocodePostcode` for full or partial UK postcodes, `geocodePlace`
+// for city/town names. `geocodeLocation` is the dispatcher used by
+// `searchPractitioners`.
 
-import { formatUkPostcode, isFullUkPostcode } from '../uk-postcode'
+import { formatUkPostcode, isFullUkPostcode, isUkOutcode } from '../uk-postcode'
+import type { OtherPlace } from '../search-input'
 
 export type GeocodedLocation = {
   label: string
   longitude: number
   latitude: number
+  otherPlaces?: Array<OtherPlace>
 }
 
 export class LocationNotFoundError extends Error {
@@ -37,7 +40,8 @@ export class PlaceNotFoundError extends LocationNotFoundError {
 
 export async function geocodePostcode(raw: string): Promise<GeocodedLocation> {
   const postcode = formatUkPostcode(raw)
-  const url = `https://api.postcodes.io/postcodes/${encodeURIComponent(postcode)}`
+  const endpoint = isUkOutcode(postcode) ? 'outcodes' : 'postcodes'
+  const url = `https://api.postcodes.io/${endpoint}/${encodeURIComponent(postcode)}`
 
   const response = await fetch(url, {
     headers: { accept: 'application/json' },
@@ -73,18 +77,65 @@ export async function geocodePostcode(raw: string): Promise<GeocodedLocation> {
 }
 
 type PlaceRow = {
-  name_1?: string
+  code: string
+  name_1: string
+  name_2: string | null
+  name_2_lang: string | null
+  local_type: string
+  outcode: string
+  county_unitary: string | null
+  district_borough: string | null
+  region: string
   longitude?: number
   latitude?: number
 }
 
-export async function geocodePlace(raw: string): Promise<GeocodedLocation> {
+const MAX_OTHER_PLACES = 5
+
+// Welsh rows carry both languages: name_1 "Casnewydd", name_2 "Newport", in
+// "Casnewydd - Newport".
+function placeLabel(place: PlaceRow): string {
+  const name = place.name_2_lang === 'eng' ? place.name_2 : place.name_1
+  const county = (place.county_unitary ?? place.district_borough)
+    ?.split(' - ')
+    .at(-1)
+  const area = county && county !== name ? county : place.region
+  return [name, area].filter(Boolean).join(', ')
+}
+
+function comparableName(name: string): string {
+  return name
+    .normalize('NFD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+}
+
+// Lower is likelier. A city wins wherever the search falls in its name ("Hull"
+// is listed as "Kingston upon Hull"); anything else has to start with it, or
+// "Sutton" would mean Long Sutton.
+function placeRank(place: PlaceRow, query: string): number {
+  if (place.local_type === 'City') return 0
+  const startsWithQuery = [place.name_1, place.name_2 ?? ''].some((name) =>
+    comparableName(name).startsWith(comparableName(query)),
+  )
+  if (!startsWithQuery) return 4
+  if (place.local_type === 'Town') return 1
+  // How the data lists London's own towns, such as Richmond upon Thames.
+  if (place.local_type === 'Other Settlement') return 2
+  return 3
+}
+
+export async function geocodePlace(
+  raw: string,
+  placeCode?: string,
+): Promise<GeocodedLocation> {
   const query = raw.trim()
   if (!query) {
     throw new Error('geocodePlace requires a non-empty query')
   }
 
-  const url = `https://api.postcodes.io/places?q=${encodeURIComponent(query)}`
+  // 100 is the most postcodes.io returns; its default of 10 can miss the city.
+  const url = `https://api.postcodes.io/places?q=${encodeURIComponent(query)}&limit=100`
 
   const response = await fetch(url, {
     headers: { accept: 'application/json' },
@@ -97,23 +148,42 @@ export async function geocodePlace(raw: string): Promise<GeocodedLocation> {
   }
 
   const body = (await response.json()) as { result?: Array<PlaceRow> | null }
-  const top = body.result?.[0]
+  // The sort is stable, so equal ranks keep postcodes.io's own order, which
+  // puts exact names first.
+  const places = (body.result ?? []).sort(
+    (a, b) => placeRank(a, query) - placeRank(b, query),
+  )
+  const chosen =
+    places.find((place) => place.code === placeCode) ?? places.at(0)
 
   if (
-    !top ||
-    typeof top.longitude !== 'number' ||
-    typeof top.latitude !== 'number'
+    !chosen ||
+    typeof chosen.longitude !== 'number' ||
+    typeof chosen.latitude !== 'number'
   ) {
     throw new PlaceNotFoundError(query)
   }
 
   return {
-    label: top.name_1 ?? query,
-    longitude: top.longitude,
-    latitude: top.latitude,
+    label: placeLabel(chosen),
+    longitude: chosen.longitude,
+    latitude: chosen.latitude,
+    otherPlaces: places
+      .filter((place) => place !== chosen)
+      .slice(0, MAX_OTHER_PLACES)
+      // The outcode tells apart two places with one name in one county.
+      .map((place) => ({
+        code: place.code,
+        label: `${placeLabel(place)} (${place.outcode})`,
+      })),
   }
 }
 
-export async function geocodeLocation(raw: string): Promise<GeocodedLocation> {
-  return isFullUkPostcode(raw) ? geocodePostcode(raw) : geocodePlace(raw)
+export async function geocodeLocation(
+  raw: string,
+  placeCode?: string,
+): Promise<GeocodedLocation> {
+  return isFullUkPostcode(raw) || isUkOutcode(raw)
+    ? geocodePostcode(raw)
+    : geocodePlace(raw, placeCode)
 }

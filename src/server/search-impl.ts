@@ -5,7 +5,7 @@
 
 import { METERS_PER_MILE, milesToMeters } from '../distance'
 import { searchInputSchema } from '../search-input'
-import type { SearchInput, SearchResult } from '../search-input'
+import type { SearchInput, SearchOutcome } from '../search-input'
 import { isRowVisible } from '../visibility'
 import type { SubscriptionStatus, VerificationStatus } from '../visibility'
 import { db } from './db'
@@ -28,9 +28,10 @@ type PractitionerRow = {
 
 export async function searchPractitioners(
   input: SearchInput,
-): Promise<Array<SearchResult>> {
-  const { postcodeOrCity, radiusMiles } = searchInputSchema.parse(input)
-  const point = await geocodeLocation(postcodeOrCity)
+): Promise<SearchOutcome> {
+  const { postcodeOrCity, placeCode, radiusMiles } =
+    searchInputSchema.parse(input)
+  const point = await geocodeLocation(postcodeOrCity, placeCode)
   const radiusMeters = milesToMeters(radiusMiles)
 
   const result = await db.query<PractitionerRow>(
@@ -61,7 +62,7 @@ export async function searchPractitioners(
     [point.longitude, point.latitude, radiusMeters],
   )
 
-  return result.rows.filter(isRowVisible).map((row) => ({
+  const results = result.rows.filter(isRowVisible).map((row) => ({
     id: row.id,
     shortId: row.short_id,
     fullName: row.full_name,
@@ -73,4 +74,10 @@ export async function searchPractitioners(
     acceptingNewPatients: row.accepting_new_patients,
     distanceMiles: Number(row.distance_meters) / METERS_PER_MILE,
   }))
+
+  return {
+    location: point.label,
+    otherPlaces: point.otherPlaces ?? [],
+    results,
+  }
 }

@@ -57,7 +57,7 @@ describe('searchPractitioners', () => {
   it('returns visible practitioners within the radius, ordered by distance', async () => {
     mockPostcodesIoPostcode({ status: 200, result: LONDON })
 
-    const results = await searchPractitioners({
+    const { results } = await searchPractitioners({
       postcodeOrCity: 'EC2V 6AA',
       radiusMiles: 5,
     })
@@ -73,14 +73,14 @@ describe('searchPractitioners', () => {
 
   it('honours the radius cutoff', async () => {
     mockPostcodesIoPostcode({ status: 200, result: LONDON })
-    const within5 = await searchPractitioners({
+    const { results: within5 } = await searchPractitioners({
       postcodeOrCity: 'EC2V 6AA',
       radiusMiles: 5,
     })
     expect(within5.map((r) => r.fullName)).not.toContain('Marcus Owens')
 
     mockPostcodesIoPostcode({ status: 200, result: LONDON })
-    const within15 = await searchPractitioners({
+    const { results: within15 } = await searchPractitioners({
       postcodeOrCity: 'EC2V 6AA',
       radiusMiles: 15,
     })
@@ -90,7 +90,7 @@ describe('searchPractitioners', () => {
   it('excludes Practitioners that fail the visibility predicate', async () => {
     mockPostcodesIoPostcode({ status: 200, result: LONDON })
 
-    const results = await searchPractitioners({
+    const { results } = await searchPractitioners({
       postcodeOrCity: 'EC2V 6AA',
       radiusMiles: 5,
     })
@@ -117,7 +117,7 @@ describe('searchPractitioners', () => {
   it('returns visible practitioners for an exact city match', async () => {
     mockPostcodesIoPlace({ status: 200, result: [NORWICH] })
 
-    const results = await searchPractitioners({
+    const { results } = await searchPractitioners({
       postcodeOrCity: 'Norwich',
       radiusMiles: 5,
     })
@@ -125,6 +125,24 @@ describe('searchPractitioners', () => {
     const names = results.map((r) => r.fullName)
     expect(names).toContain('Eleanor Hughes')
     expect(names).not.toContain('Jane Smith')
+  })
+
+  it('searches around the picked place, and names it', async () => {
+    const places = [
+      { ...NORWICH, code: 'elsewhere', longitude: -4, latitude: 57 },
+      { ...NORWICH, code: 'norfolk', county_unitary: 'Norfolk' },
+    ]
+    mockPostcodesIoPlace({ status: 200, result: places })
+
+    const { location, otherPlaces, results } = await searchPractitioners({
+      postcodeOrCity: 'Norwich',
+      placeCode: 'norfolk',
+      radiusMiles: 5,
+    })
+
+    expect(location).toBe('Norwich, Norfolk')
+    expect(otherPlaces.map((p) => p.code)).toEqual(['elsewhere'])
+    expect(results.map((r) => r.fullName)).toContain('Eleanor Hughes')
   })
 
   it('resolves a multi-word place name through the places endpoint', async () => {
@@ -139,7 +157,7 @@ describe('searchPractitioners', () => {
       ],
     })
 
-    const results = await searchPractitioners({
+    const { results } = await searchPractitioners({
       postcodeOrCity: 'Stratford upon Avon',
       radiusMiles: 5,
     })
