@@ -227,6 +227,8 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       }
       if (result.kind === 'saved') {
         setState({ kind: 'saved', visible: result.visible })
+        // Only the removal this save carried: one clicked since still counts.
+        if (collected.removePhoto) setRemovePhoto(false)
         await router.invalidate()
       } else if (result.kind === 'invalid') {
         setState({ kind: 'invalid', fieldErrors: result.fieldErrors })
@@ -611,7 +613,10 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                 }
                 accept={ALLOWED_MIME_TYPES.join(',')}
                 onFile={onPhotoChosen}
-                disabled={photoUploadState.kind === 'uploading'}
+                disabled={
+                  photoUploadState.kind === 'uploading' ||
+                  state.kind === 'submitting'
+                }
                 data-testid="profile-photo-input"
               />
               {photoUploadState.kind === 'uploading' && (
@@ -694,6 +699,8 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
           type="submit"
           size="lg"
           className="self-start"
+          // A save that removes the old photo could delete the one uploading.
+          disabled={photoUploadState.kind === 'uploading'}
           loading={state.kind === 'submitting'}
           loadingLabel="Saving…"
           data-testid="profile-save"

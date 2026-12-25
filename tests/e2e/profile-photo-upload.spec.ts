@@ -246,24 +246,70 @@ test('a stored photo survives a save when the upload answer was lost', async ({
   page,
 }) => {
   await signupCheckoutAndFillRequired(page)
+  const input = page.getByTestId('profile-photo-input')
+  const preview = page.getByTestId('profile-photo-preview')
+  const save = page.getByTestId('profile-save')
+  const saved = page.getByTestId('profile-saved-visible')
+
+  // Start from a saved removal: its flag must not outlive the save.
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(preview).toBeVisible()
+  await page.getByTestId('profile-photo-remove').click()
+  await save.click()
+  await expectUpload(saved).toBeVisible()
+
   await page.route('**/_serverFn/**', async (route) => {
+    // The reload after a save is a GET, and is not the answer to lose.
+    if (route.request().method() !== 'POST') return route.continue()
     await route.fetch()
     await route.abort()
   })
-  await page
-    .getByTestId('profile-photo-input')
-    .setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
   await expectUpload(page.getByTestId('profile-photo-error')).toHaveAttribute(
     'data-outcome',
     'unknown',
   )
   await page.unroute('**/_serverFn/**')
 
-  await page.getByTestId('profile-save').click()
-  await expectUpload(page.getByTestId('profile-saved-visible')).toBeVisible()
+  await save.click()
+  await expectUpload(saved).toBeVisible()
 
   await page.reload()
-  await expect(page.getByTestId('profile-photo-preview')).toBeVisible()
+  await expect(preview).toBeVisible()
+})
+
+// Run side by side, a save that removes the old photo can delete the new one.
+test('a save and an upload wait for each other', async ({ page }) => {
+  await signupCheckoutAndFillRequired(page)
+  const input = page.getByTestId('profile-photo-input')
+  const save = page.getByTestId('profile-save')
+  let release = () => {}
+  const hold = () => {
+    const released = new Promise<void>((resolve) => (release = resolve))
+    return page.route(
+      '**/_serverFn/**',
+      async (route) => {
+        await released
+        await route.continue()
+      },
+      { times: 1 },
+    )
+  }
+
+  await hold()
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expect(page.getByTestId('profile-photo-uploading')).toBeVisible()
+  await expect(save).toBeDisabled()
+  release()
+  await expectUpload(page.getByTestId('profile-photo-preview')).toBeVisible()
+
+  await hold()
+  await save.click()
+  await expect(save).toHaveText('Saving…')
+  await expect(input).toBeDisabled()
+  release()
+  await expectUpload(page.getByTestId('profile-saved-visible')).toBeVisible()
+  await expect(input).toBeEnabled()
 })
 
 test('a gif upload shows unsupported-type before hitting the server', async ({
