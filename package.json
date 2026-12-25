@@ -17,6 +17,7 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
     "format": "prettier --write . && eslint --fix",
     "check": "prettier --check .",
     "setup:local": "docker compose -f docker/compose.yml up -d --wait && pnpm db:migrate && pnpm db:seed && pnpm face-api:models",
