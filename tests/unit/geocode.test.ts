@@ -294,6 +294,22 @@ describe('geocodePlace', () => {
     expect(point.otherPlaces?.map((p) => p.code)).toEqual(['sutton', 'long'])
   })
 
+  it('adds the outcode when two matches would read the same', async () => {
+    const hayes = [
+      place('west', 'Hayes', 'Other Settlement', 'Greater London', 'UB3', 5000),
+      place('south', 'Hayes', 'Other Settlement', 'Greater London', 'BR2'),
+    ]
+    mockPlaces(hayes)
+    expect((await geocodePlace('Hayes')).label).toBe(
+      'Hayes, Greater London (UB3)',
+    )
+
+    mockPlaces(hayes)
+    expect((await geocodePlace('Hayes', 'south')).label).toBe(
+      'Hayes, Greater London (BR2)',
+    )
+  })
+
   it('prefers the larger of two towns with one name', async () => {
     mockPlaces([
       place('aberdeen', 'Blackburn', 'Town', 'Aberdeenshire', 'AB21', 1500),
@@ -309,6 +325,13 @@ describe('geocodePlace', () => {
     ['Bristol', 'City of Bristol', 'South West', 'Bristol, South West'],
     ['London', 'Greater London', 'London', 'London'],
     ['Lincoln', 'Lincolnshire', 'East Midlands', 'Lincoln, Lincolnshire'],
+    ['St Helens', 'St. Helens', 'North West', 'St Helens, North West'],
+    [
+      'Bournemouth',
+      'Bournemouth, Christchurch and Poole',
+      'South West',
+      'Bournemouth, South West',
+    ],
   ])(
     'labels %s in %s without repeating it',
     async (name, county, region, label) => {

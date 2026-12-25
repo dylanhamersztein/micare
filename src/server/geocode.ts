@@ -106,7 +106,8 @@ function placeLabel(place: PlaceRow): string {
   // Whole words, so "Bristol, City of Bristol" is a repeat and "Lincoln,
   // Lincolnshire" is not.
   const area = [county, place.region].find(
-    (candidate) => candidate && !` ${candidate} `.includes(` ${name} `),
+    (candidate) =>
+      candidate && !` ${candidate.replace(/[.,]/g, '')} `.includes(` ${name} `),
   )
   return [name, area].filter(Boolean).join(', ')
 }
@@ -180,18 +181,23 @@ export async function geocodePlace(
     throw new PlaceNotFoundError(query)
   }
 
+  // The outcode tells apart two places with one name in one county, such as the
+  // two Hayes in Greater London.
+  const labelWithOutcode = (place: PlaceRow) =>
+    `${placeLabel(place)} (${place.outcode})`
+  const others = places.filter((place) => place !== chosen)
+  const label = placeLabel(chosen)
+
   return {
-    label: placeLabel(chosen),
+    label: others.some((place) => placeLabel(place) === label)
+      ? labelWithOutcode(chosen)
+      : label,
     longitude: chosen.longitude,
     latitude: chosen.latitude,
-    otherPlaces: places
-      .filter((place) => place !== chosen)
-      .slice(0, MAX_OTHER_PLACES)
-      // The outcode tells apart two places with one name in one county.
-      .map((place) => ({
-        code: place.code,
-        label: `${placeLabel(place)} (${place.outcode})`,
-      })),
+    otherPlaces: others.slice(0, MAX_OTHER_PLACES).map((place) => ({
+      code: place.code,
+      label: labelWithOutcode(place),
+    })),
   }
 }
 
