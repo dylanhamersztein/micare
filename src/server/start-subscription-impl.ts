@@ -7,7 +7,7 @@
 import { env } from '../env.server'
 import { generateShortId } from '../slug'
 import { canStartSubscription } from '../subscription-status'
-import { isMirroredStatus } from '../subscription-sync'
+import { stateChangeOf } from '../subscription-sync'
 import { createCheckoutSession } from './checkout-impl'
 import { db } from './db'
 import { findPractitionerByEmail } from './practitioner-account'
@@ -60,13 +60,10 @@ export async function startSubscriptionImpl(
     const { data } = await getStripe().subscriptions.list({
       customer: account.stripeCustomerId,
     })
-    for (const { id, status } of data) {
-      if (!isMirroredStatus(status)) continue
-      await applyStateChange({
-        stripeCustomerId: account.stripeCustomerId,
-        stripeSubscriptionId: id,
-        subscriptionStatus: status,
-      })
+    for (const subscription of data) {
+      const change = stateChangeOf(subscription)
+      if (!change) continue
+      await applyStateChange(change)
       return DASHBOARD
     }
   }

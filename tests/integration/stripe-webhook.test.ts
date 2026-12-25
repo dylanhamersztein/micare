@@ -58,6 +58,10 @@ function signedRequest(payload: object): Request {
   })
 }
 
+// What Stripe holds right now. An event only says that something happened; the
+// handler has to come here for the status.
+const stripeNow = new Map<string, Stripe.Subscription.Status>()
+
 function subscriptionCreatedEvent(): object {
   return {
     id: 'evt_test_sub_created',
@@ -73,13 +77,9 @@ function subscriptionCreatedEvent(): object {
   }
 }
 
-// Seeded verified and profile-complete at a known point so the ADR-0004
-// visibility consequences of each lifecycle transition can be asserted
-// through `/search` rather than by re-reading the rule in the test.
 function subscriptionUpdatedEvent(overrides: {
   id?: string
   status: Stripe.Subscription.Status
-  cancelAtPeriodEnd?: boolean
 }): object {
   return {
     id: overrides.id ?? 'evt_test_sub_updated',
@@ -90,43 +90,29 @@ function subscriptionUpdatedEvent(overrides: {
         id: SUBSCRIPTION_ID,
         customer: CUSTOMER_ID,
         status: overrides.status,
-        cancel_at_period_end: overrides.cancelAtPeriodEnd ?? false,
       } as Partial<Stripe.Subscription>,
     },
   }
 }
 
-function subscriptionDeletedEvent(): object {
+function subscriptionDeletedEvent(subscriptionId = SUBSCRIPTION_ID): object {
   return {
     id: 'evt_test_sub_deleted',
     object: 'event',
     type: 'customer.subscription.deleted',
     data: {
       object: {
-        id: SUBSCRIPTION_ID,
+        id: subscriptionId,
         customer: CUSTOMER_ID,
         status: 'canceled',
-        cancel_at_period_end: true,
       } as Partial<Stripe.Subscription>,
     },
   }
 }
 
-function invoicePaymentFailedEvent(): object {
-  return {
-    id: 'evt_test_invoice_failed',
-    object: 'event',
-    type: 'invoice.payment_failed',
-    data: {
-      object: {
-        id: 'in_test_failed',
-        customer: CUSTOMER_ID,
-        subscription: SUBSCRIPTION_ID,
-      } as Partial<Stripe.Invoice>,
-    },
-  }
-}
-
+// Seeded verified and profile-complete at a known point so the ADR-0004
+// visibility consequences of each lifecycle transition can be asserted
+// through `/search` rather than by re-reading the rule in the test.
 async function seedPractitioner(
   subscriptionStatus = 'incomplete',
 ): Promise<void> {
@@ -183,6 +169,7 @@ async function appearsInSearch(): Promise<boolean> {
 async function practitionerRow(): Promise<{
   id: string
   subscription_status: string
+  stripe_subscription_id: string | null
   full_name: string
   bio: string | null
   booking_link_url: string | null
@@ -191,12 +178,14 @@ async function practitionerRow(): Promise<{
   const result = await db.query<{
     id: string
     subscription_status: string
+    stripe_subscription_id: string | null
     full_name: string
     bio: string | null
     booking_link_url: string | null
     practice_name: string | null
   }>(
-    `select id, subscription_status, full_name, bio, booking_link_url, practice_name
+    `select id, subscription_status, stripe_subscription_id, full_name, bio,
+            booking_link_url, practice_name
        from public.practitioners where stripe_customer_id = $1`,
     [CUSTOMER_ID],
   )
@@ -215,6 +204,16 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  stripeNow.clear()
+  stripeNow.set(SUBSCRIPTION_ID, 'active')
+  vi.spyOn(getStripe().subscriptions, 'retrieve').mockImplementation(
+    (id) =>
+      Promise.resolve({
+        id,
+        customer: CUSTOMER_ID,
+        status: stripeNow.get(id),
+      }) as ReturnType<Stripe['subscriptions']['retrieve']>,
+  )
   await db.query(
     "delete from public.stripe_events where event_id like 'evt_test_%'",
   )
@@ -222,6 +221,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await db.query(
     "delete from public.stripe_events where event_id like 'evt_test_%'",
   )
@@ -329,11 +329,12 @@ describe('handleStripeWebhook', () => {
     expect(Number(ledger.rows[0].count)).toBe(1)
   })
 
-  it('on invoice.payment_failed, moves the practitioner to past_due but keeps them in search results (ADR-0004 dunning window)', async () => {
+  it('on customer.subscription.updated to past_due, moves the practitioner to past_due but keeps them in search results (ADR-0004 dunning window)', async () => {
     await seedPractitioner('active')
+    stripeNow.set(SUBSCRIPTION_ID, 'past_due')
 
     const response = await handleStripeWebhook(
-      signedRequest(invoicePaymentFailedEvent()),
+      signedRequest(subscriptionUpdatedEvent({ status: 'past_due' })),
     )
 
     expect(response.status).toBe(200)
@@ -345,6 +346,7 @@ describe('handleStripeWebhook', () => {
     await seedPractitioner('past_due')
     const before = await practitionerRow()
 
+    stripeNow.set(SUBSCRIPTION_ID, 'unpaid')
     await handleStripeWebhook(
       signedRequest(subscriptionUpdatedEvent({ status: 'unpaid' })),
     )
@@ -363,11 +365,13 @@ describe('handleStripeWebhook', () => {
     await seedPractitioner('active')
     const before = await practitionerRow()
 
+    stripeNow.set(SUBSCRIPTION_ID, 'unpaid')
     await handleStripeWebhook(
       signedRequest(subscriptionUpdatedEvent({ status: 'unpaid' })),
     )
     expect(await appearsInSearch()).toBe(false)
 
+    stripeNow.set(SUBSCRIPTION_ID, 'active')
     await handleStripeWebhook(signedRequest(subscriptionCreatedEvent()))
 
     const after = await practitionerRow()
@@ -384,14 +388,13 @@ describe('handleStripeWebhook', () => {
     // Stripe reports the subscription as still active while the cancellation
     // is merely scheduled — the paid-for period is honoured.
     await handleStripeWebhook(
-      signedRequest(
-        subscriptionUpdatedEvent({ status: 'active', cancelAtPeriodEnd: true }),
-      ),
+      signedRequest(subscriptionUpdatedEvent({ status: 'active' })),
     )
     expect((await practitionerRow()).subscription_status).toBe('active')
     expect(await appearsInSearch()).toBe(true)
 
     // The period ends and Stripe deletes the subscription.
+    stripeNow.set(SUBSCRIPTION_ID, 'canceled')
     await handleStripeWebhook(signedRequest(subscriptionDeletedEvent()))
     const after = await practitionerRow()
     expect(after.subscription_status).toBe('canceled')
@@ -402,8 +405,17 @@ describe('handleStripeWebhook', () => {
   it('is idempotent across the whole lifecycle: replaying each event yields the same state and one ledger row', async () => {
     await seedPractitioner('active')
 
-    const lifecycle: Array<{ event: object; expected: string }> = [
-      { event: invoicePaymentFailedEvent(), expected: 'past_due' },
+    const lifecycle: Array<{
+      event: object
+      expected: Stripe.Subscription.Status
+    }> = [
+      {
+        event: subscriptionUpdatedEvent({
+          id: 'evt_test_sub_past_due',
+          status: 'past_due',
+        }),
+        expected: 'past_due',
+      },
       {
         event: subscriptionUpdatedEvent({ status: 'unpaid' }),
         expected: 'unpaid',
@@ -413,6 +425,7 @@ describe('handleStripeWebhook', () => {
     ]
 
     for (const { event, expected } of lifecycle) {
+      stripeNow.set(SUBSCRIPTION_ID, expected)
       const first = await handleStripeWebhook(signedRequest(event))
       const afterFirst = await practitionerRow()
       const replay = await handleStripeWebhook(signedRequest(event))
@@ -429,6 +442,72 @@ describe('handleStripeWebhook', () => {
       )
       expect(Number(ledger.rows[0].count)).toBe(1)
     }
+  })
+
+  // Issue #92. Stripe retries anything that is not a 2xx, but the retry only
+  // helps if the failed attempt left no ledger row behind.
+  it('applies the change on the retry when the first update failed', async () => {
+    const realQuery = db.query
+    const query = vi
+      .spyOn(db, 'query')
+      .mockImplementation((text, params) =>
+        text.includes('update public.practitioners')
+          ? Promise.reject(new Error('database went away'))
+          : realQuery(text, params),
+      )
+    await expect(
+      handleStripeWebhook(signedRequest(subscriptionCreatedEvent())),
+    ).rejects.toThrow('database went away')
+    query.mockRestore()
+    expect((await practitionerRow()).subscription_status).toBe('incomplete')
+
+    const retry = await handleStripeWebhook(
+      signedRequest(subscriptionCreatedEvent()),
+    )
+
+    expect(retry.status).toBe(200)
+    expect((await practitionerRow()).subscription_status).toBe('active')
+  })
+
+  it('applies the change on the retry when Stripe could not be asked', async () => {
+    vi.spyOn(getStripe().subscriptions, 'retrieve').mockRejectedValueOnce(
+      new Error('Stripe timed out'),
+    )
+    await expect(
+      handleStripeWebhook(signedRequest(subscriptionCreatedEvent())),
+    ).rejects.toThrow('Stripe timed out')
+
+    await handleStripeWebhook(signedRequest(subscriptionCreatedEvent()))
+
+    expect((await practitionerRow()).subscription_status).toBe('active')
+  })
+
+  it('stays canceled when an older "active" event arrives after the cancellation', async () => {
+    await seedPractitioner('active')
+    stripeNow.set(SUBSCRIPTION_ID, 'canceled')
+    await handleStripeWebhook(signedRequest(subscriptionDeletedEvent()))
+
+    await handleStripeWebhook(
+      signedRequest(subscriptionUpdatedEvent({ status: 'active' })),
+    )
+
+    expect((await practitionerRow()).subscription_status).toBe('canceled')
+    expect(await appearsInSearch()).toBe(false)
+  })
+
+  // A restarted Practitioner keeps their Customer (ADR-0032), so the row is
+  // found by events about the subscription they had before, too.
+  it('stays active when the end of a replaced subscription arrives late', async () => {
+    await handleStripeWebhook(signedRequest(subscriptionCreatedEvent()))
+    stripeNow.set('sub_replaced', 'canceled')
+
+    await handleStripeWebhook(
+      signedRequest(subscriptionDeletedEvent('sub_replaced')),
+    )
+
+    const row = await practitionerRow()
+    expect(row.subscription_status).toBe('active')
+    expect(row.stripe_subscription_id).toBe(SUBSCRIPTION_ID)
   })
 
   it('returns 200 and writes no practitioner change for an unhandled event type', async () => {

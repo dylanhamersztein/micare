@@ -1,5 +1,7 @@
 # The subscription lifecycle mirrors Stripe's status, and cancel-at-period-end is Stripe's clock to keep
 
+_(Superseded in part by ADR-0033: an event now only triggers a lookup of Stripe's current status, and is recorded after the change instead of before it. The invoice events are no longer used.)_
+
 `subscription-sync` completes the ADR-0004 lifecycle (issue #14) by mapping the remaining Phase 1 events onto `practitioners.subscription_status`: `invoice.payment_failed` on a subscription invoice moves a Practitioner to `past_due`, `customer.subscription.updated` mirrors Stripe's own status verbatim, and `customer.subscription.deleted` writes `canceled`. MiCare holds no lifecycle rules of its own — Stripe is the system of record for whether a subscription is paid, in dunning, or over, and the mapper's only job is to project that status onto the column ADR-0004's visibility predicate reads. `past_due` staying visible is not a special case here; it falls out of `isVisible`, which already tolerates the dunning window.
 
 Only the statuses MiCare models (`active`, `trialing`, `past_due`, `unpaid`, `canceled`) are mirrored. Stripe statuses with no MiCare meaning — `incomplete_expired`, `paused` — return `null` and leave the row untouched, so a Stripe-side concept we have not reasoned about can never force a Practitioner into a state the visibility rules never anticipated. The alternative (a catch-all that coerced unknown statuses to something safe) would hide Practitioners on a status change we had not designed for.

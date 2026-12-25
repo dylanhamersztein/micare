@@ -10,12 +10,12 @@
 // back (issue #69). So the cancel is deliberately un-prorated and the refund is
 // the only money movement.
 //
-// Idempotent via the public.revocation_refunds ledger (mirrors
-// public.stripe_events): the first DB write records the practitioner_id and
-// the subscription, and a replay finds them already present and returns
-// { kind: 'duplicate' } before any side effect — no double cancellation, no
-// double refund, no duplicate email. The subscription is part of the key
-// because a Practitioner can start another one later (ADR-0032).
+// Idempotent via the public.revocation_refunds ledger: the first DB write
+// records the practitioner_id and the subscription, and a replay finds them
+// already present and returns { kind: 'duplicate' } before any side effect — no
+// double cancellation, no double refund, no duplicate email. The subscription
+// is part of the key because a Practitioner can start another one later
+// (ADR-0032).
 //
 // Record-first trade-off (ADR-0008): the ledger row is written BEFORE the
 // Stripe calls, so a failure part-way through is not retried. The row is
