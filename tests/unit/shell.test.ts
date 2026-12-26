@@ -60,7 +60,9 @@ describe('the devtools panel', () => {
     )
 
     expect(config).toContain("from '@tanstack/devtools-vite'")
-    expect(config).toMatch(/plugins:\s*\[\s*devtools\(\)/)
+    expect(config).toMatch(/plugins:\s*\[\s*devtools\(/)
+    // On by default; naming the option is how it would get switched off.
+    expect(config).not.toContain('removeDevtoolsOnBuild')
   })
 
   it('is left unwrapped in the shell, which is what that plugin can remove', () => {

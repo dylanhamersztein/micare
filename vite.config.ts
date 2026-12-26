@@ -17,7 +17,14 @@ const config = defineConfig(({ mode }) => {
 
   return {
     resolve: { tsconfigPaths: true },
-    plugins: [devtools(), tailwindcss(), tanstackStart(), viteReact()],
+    // Piping can bounce one message between browser and terminal until the dev
+    // server stops answering, which fails E2E tests at random (#48).
+    plugins: [
+      devtools({ consolePiping: { enabled: false } }),
+      tailwindcss(),
+      tanstackStart(),
+      viteReact(),
+    ],
   }
 })
 
