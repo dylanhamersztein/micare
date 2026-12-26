@@ -40,6 +40,7 @@ const ACQUISITION_ROUTES: ReadonlyArray<GuardedRoute> = [
       'login-submit',
       'login-sent',
       'login-invalid',
+      'login-failed',
       'login-link-error',
       'login-mock-panel',
       'dev-magic-link',

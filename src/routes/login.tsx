@@ -17,6 +17,8 @@ const searchSchema = z.object({
   error: z.string().optional(),
 })
 
+const emailSchema = z.string().trim().email()
+
 export const Route = createFileRoute('/login')({
   validateSearch: (raw) => searchSchema.parse(raw),
   component: LoginPage,
@@ -27,8 +29,8 @@ type State =
   | { kind: 'submitting' }
   | { kind: 'sent' }
   | { kind: 'mock'; magicLinkPath: string }
-  | { kind: 'error'; message: string }
-  | { kind: 'blocked'; message: string }
+  | { kind: 'invalid' }
+  | { kind: 'failed'; message: string }
 
 function LoginPage() {
   const { error } = Route.useSearch()
@@ -42,6 +44,10 @@ function LoginPage() {
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault()
+    if (!emailSchema.safeParse(email).success) {
+      setState({ kind: 'invalid' })
+      return
+    }
     setState({ kind: 'submitting' })
     try {
       const result = await requestMagicLink({ data: { email } })
@@ -51,11 +57,14 @@ function LoginPage() {
         setState({ kind: 'sent' })
       }
     } catch (cause) {
-      setState(
-        cause instanceof TooManyRequestsError
-          ? { kind: 'blocked', message: cause.message }
-          : { kind: 'error', message: 'Please enter a valid email address.' },
-      )
+      // Often Supabase's own limit: one email per person every 60 seconds.
+      setState({
+        kind: 'failed',
+        message:
+          cause instanceof TooManyRequestsError
+            ? cause.message
+            : 'We could not send your link. Please wait a minute and try again.',
+      })
     }
   }
 
@@ -102,8 +111,10 @@ function LoginPage() {
             help="The address you signed up with."
             requirement="required"
             error={
-              state.kind === 'error' ? (
-                <span data-testid="login-invalid">{state.message}</span>
+              state.kind === 'invalid' ? (
+                <span data-testid="login-invalid">
+                  Please enter a valid email address.
+                </span>
               ) : undefined
             }
           >
@@ -119,8 +130,8 @@ function LoginPage() {
             />
           </Field>
 
-          {state.kind === 'blocked' && (
-            <div data-testid="login-blocked">
+          {state.kind === 'failed' && (
+            <div data-testid="login-failed">
               <Alert tone="error" title={state.message} />
             </div>
           )}

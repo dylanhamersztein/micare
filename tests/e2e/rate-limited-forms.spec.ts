@@ -31,7 +31,7 @@ test('a blocked sign-in says to wait, not that the email is invalid', async ({
   await page.getByTestId('login-email').fill('blocked@example.co.uk')
   await page.getByTestId('login-submit').click()
 
-  await expect(page.getByTestId('login-blocked')).toContainText(
+  await expect(page.getByTestId('login-failed')).toContainText(
     'Too many requests',
   )
   await expect(page.getByTestId('login-email')).not.toHaveAttribute(
