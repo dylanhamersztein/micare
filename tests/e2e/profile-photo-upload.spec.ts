@@ -283,6 +283,7 @@ test('a save and an upload wait for each other', async ({ page }) => {
   await signupCheckoutAndFillRequired(page)
   const input = page.getByTestId('profile-photo-input')
   const save = page.getByTestId('profile-save')
+  const remove = page.getByTestId('profile-photo-remove')
   let release = () => {}
   const hold = () => {
     const released = new Promise<void>((resolve) => (release = resolve))
@@ -296,12 +297,16 @@ test('a save and an upload wait for each other', async ({ page }) => {
     )
   }
 
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(remove).toBeEnabled()
+
   await hold()
   await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
   await expect(page.getByTestId('profile-photo-uploading')).toBeVisible()
   await expect(save).toBeDisabled()
+  await expect(remove).toBeDisabled()
   release()
-  await expectUpload(page.getByTestId('profile-photo-preview')).toBeVisible()
+  await expectUpload(remove).toBeEnabled()
 
   await hold()
   await save.click()

@@ -598,6 +598,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                     variant="ghost"
                     size="sm"
                     onClick={onRemovePhoto}
+                    disabled={photoUploadState.kind === 'uploading'}
                     data-testid="profile-photo-remove"
                   >
                     Remove photo
