@@ -11,6 +11,7 @@ import {
   TextInput,
 } from '#/components'
 import { requestMagicLink } from '../server/auth'
+import { TooManyRequestsError } from '../too-many-requests'
 
 const searchSchema = z.object({
   error: z.string().optional(),
@@ -48,10 +49,13 @@ function LoginPage() {
       } else {
         setState({ kind: 'sent' })
       }
-    } catch {
+    } catch (cause) {
       setState({
         kind: 'error',
-        message: 'Please enter a valid email address.',
+        message:
+          cause instanceof TooManyRequestsError
+            ? cause.message
+            : 'Please enter a valid email address.',
       })
     }
   }

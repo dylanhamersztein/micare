@@ -15,6 +15,7 @@ import { startCheckout } from '../server/checkout'
 import { submitSignup } from '../server/signup'
 import { signupInputSchema } from '../signup-input'
 import type { SignupInput } from '../signup-input'
+import { TooManyRequestsError } from '../too-many-requests'
 import { PROFESSION_CODES } from '../verification'
 import type { ProfessionCode, VerificationOutcome } from '../verification'
 
@@ -88,7 +89,13 @@ function SignupPage() {
         data: { ...input, retry: options.retry },
       })
       setState({ kind: 'result', outcome, input })
-    } catch {
+    } catch (error) {
+      if (error instanceof TooManyRequestsError) {
+        // Not the pending panel: it promises a check by hand, and a blocked
+        // request never reached us to be filed for one.
+        setState({ kind: 'invalid', field: null, message: error.message })
+        return
+      }
       setState({ kind: 'result', outcome: 'pending', input: null })
     }
   }

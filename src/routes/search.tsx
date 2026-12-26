@@ -17,6 +17,7 @@ import type { AllowedRadiusMiles, OtherPlace } from '../search-input'
 import { notifyInputSchema } from '../notify-input'
 import { search } from '../server/search'
 import { subscribeToNotifyMe } from '../server/notify'
+import { TooManyRequestsError } from '../too-many-requests'
 import { formatUkPostcode, isFullUkPostcode } from '../uk-postcode'
 
 const searchSchema = z.object({
@@ -122,10 +123,13 @@ function NotifyMeForm({ searchedFor }: { searchedFor: string }) {
         return
       }
       setState({ kind: 'submitted', confirmPath: outcome.confirmPath })
-    } catch {
+    } catch (error) {
       setState({
         kind: 'error',
-        message: 'Something went wrong. Please try again.',
+        message:
+          error instanceof TooManyRequestsError
+            ? error.message
+            : 'Something went wrong. Please try again.',
       })
     }
   }
