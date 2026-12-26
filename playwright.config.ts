@@ -8,6 +8,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
+  // A hung dev server would otherwise use every test's timeout and retries.
+  globalTimeout: process.env.CI ? 10 * 60_000 : undefined,
   reporter: process.env.CI ? [['github'], ['html']] : 'list',
   use: {
     baseURL: BASE_URL,
