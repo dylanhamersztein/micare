@@ -7,7 +7,8 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 cannot install on 26.04, which ubuntu-latest now means.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +31,7 @@ jobs:
 
       - run: pnpm test:unit
 
-      - name: Start Postgres for integration tests
+      - name: Start Postgres for integration and E2E tests
         run: docker compose -f docker/compose.yml up -d postgres --wait
 
       - run: pnpm db:migrate
@@ -46,3 +47,21 @@ jobs:
           SUPABASE_PROJECT_REF: ci-build
           SUPABASE_SERVICE_ROLE_KEY: ci-build-service-role-key
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      # Skips the download when the cache already holds this version.
+      - run: pnpm exec playwright install --only-shell chromium
+
+      - run: pnpm test:e2e
+
+      # The report embeds the trace of every test that needed a retry.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          if-no-files-found: ignore

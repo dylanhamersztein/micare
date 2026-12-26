@@ -139,7 +139,8 @@ on conflict (goc_number) do nothing;
 -- Same coordinates as City Eyes but with an unfilled profile and a past_due
 -- subscription: excluded by the visibility predicate for want of the
 -- minimum profile fields, even though the subscription is still in the
--- dunning window.
+-- dunning window. The email needs its subdomain: integration tests delete
+-- everyone at @example.co.uk.
 insert into public.practitioners (
   short_id,
   full_name,
@@ -158,7 +159,7 @@ values (
   'Hidden Practitioner',
   '01-444444',
   'optician',
-  'hidden@example.co.uk',
+  'hidden@incomplete.example.co.uk',
   'Incomplete Practice',
   'EC1V 9HL',
   'London',
