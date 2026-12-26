@@ -10,19 +10,21 @@ Signup, Notify-Me and sign-in need no session, and each use costs something: a l
 
 ### The rule
 
-| Setting      | Value                                                                       |
-| ------------ | --------------------------------------------------------------------------- |
-| Name         | `Limit public forms`                                                        |
-| If           | Request Path **starts with** `/_serverFn/` **and** Method **equals** `POST` |
-| Then         | Rate Limit, Fixed Window                                                    |
-| Time window  | 600 seconds                                                                 |
-| Requests     | 20                                                                          |
-| Counting key | IP address                                                                  |
-| Action       | Too Many Requests (429)                                                     |
+| Setting      | Value                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Name         | `Limit public forms`                                                                   |
+| If           | Method **equals** `POST` **and** Request Path **does not equal** `/api/stripe/webhook` |
+| Then         | Rate Limit, Fixed Window                                                               |
+| Time window  | 600 seconds                                                                            |
+| Requests     | 20                                                                                     |
+| Counting key | IP address                                                                             |
+| Action       | Too Many Requests (429)                                                                |
 
-- **It covers every POST, not only the three forms.** A form posts to `/_serverFn/<hash>`, and the hash changes when its file or function is renamed. A rule on three hashes would stop working without a sign. The cost is that checkout, profile saves, photo uploads and sign-out draw on the same 20.
+- **It covers every POST, not only the three forms.** A form posts to `/_serverFn/<hash>`, and the hash changes when its file or function is renamed. The app also accepts other spellings of that path, such as `/%5FserverFn/`, and Vercel does not say whether a rule sees them as the same. So do not match on the form paths: a rule that does can stop working without a sign. The cost is that checkout, profile saves, photo uploads, sign-out and the operator's verify route draw on the same 20.
+- **Stripe's webhook is left out** because Stripe sends many events from a few IPs, and a blocked one arrives late. A new webhook from another service needs the same exception.
 - **People behind one IP share the 20**, such as a Practice on one connection. If real users are blocked, raise the number.
 - **Vercel counts per region.** Someone sending through several regions gets 20 in each.
+- **It slows down filling one inbox but does not stop it.** Notify-Me sends an email for each repeat of an unconfirmed address, so one IP can still send 20 every 10 minutes, or 2,880 a day. Stopping that needs a limit per email address, in code.
 - **Keep the action at 429.** The app turns a 429 into "Too many requests" (`src/too-many-requests.ts`). It does not recognise a deny or a challenge.
 - **Keep the window and the message together.** The message says to wait 10 minutes.
 

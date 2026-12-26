@@ -20,6 +20,7 @@ import { loadDashboard } from '../server/dashboard'
 import { signOut } from '../server/auth'
 import { startSubscription } from '../server/start-subscription'
 import { canStartSubscription, SUBSCRIPTION_NOTE } from '../subscription-status'
+import { TooManyRequestsError } from '../too-many-requests'
 
 export const Route = createFileRoute('/dashboard')({
   loader: async () => {
@@ -53,6 +54,24 @@ const START_FAILED = {
   message: 'That is a problem on our side. Please try again in a moment.',
 }
 
+const BILLING_FAILED = {
+  title: 'We could not open billing',
+  message: 'That is a problem on our side. Please try again in a moment.',
+}
+
+const SIGN_OUT_FAILED = {
+  title: 'We could not sign you out',
+  message: 'You are still signed in. Please try again in a moment.',
+}
+
+type Problem = { title: string; message: string }
+
+function problemFrom(error: unknown, failed: Problem): Problem {
+  return error instanceof TooManyRequestsError
+    ? { title: failed.title, message: error.message }
+    : failed
+}
+
 function formatDate(iso: string): string {
   return DATE_FORMAT.format(new Date(iso))
 }
@@ -62,9 +81,8 @@ function DashboardPage() {
   const router = useRouter()
   const [billingBusy, setBillingBusy] = useState(false)
   const [startBusy, setStartBusy] = useState(false)
-  const [startProblem, setStartProblem] = useState<typeof START_FAILED | null>(
-    null,
-  )
+  const [billingProblem, setBillingProblem] = useState<Problem | null>(null)
+  const [signOutProblem, setSignOutProblem] = useState<Problem | null>(null)
   // Signals to the e2e suite that the route has hydrated and its click
   // handlers are attached, mirroring the login/signup forms. Without this the
   // tests can click the SSR-rendered (but not-yet-interactive) buttons.
@@ -75,7 +93,13 @@ function DashboardPage() {
   }, [])
 
   async function onSignOut() {
-    await signOut()
+    setSignOutProblem(null)
+    try {
+      await signOut()
+    } catch (error) {
+      setSignOutProblem(problemFrom(error, SIGN_OUT_FAILED))
+      return
+    }
     // The shell reads the session in the root loader, which a client-side
     // navigation does not re-run — without this the header would keep offering
     // a dashboard the Practitioner has just signed out of.
@@ -85,6 +109,7 @@ function DashboardPage() {
 
   async function onManageBilling() {
     setBillingBusy(true)
+    setBillingProblem(null)
     try {
       const result = await openBillingPortal()
       if (result.kind === 'ok') {
@@ -92,6 +117,8 @@ function DashboardPage() {
         return
       }
       await router.navigate({ to: '/login' })
+    } catch (error) {
+      setBillingProblem(problemFrom(error, BILLING_FAILED))
     } finally {
       setBillingBusy(false)
     }
@@ -99,14 +126,14 @@ function DashboardPage() {
 
   async function onStartSubscription() {
     setStartBusy(true)
-    setStartProblem(null)
+    setBillingProblem(null)
     try {
       const result = await startSubscription()
       if (result.kind === 'ok') window.location.href = result.url
-      else if (result.kind === 'not-verified') setStartProblem(NOT_VERIFIED)
+      else if (result.kind === 'not-verified') setBillingProblem(NOT_VERIFIED)
       else await router.navigate({ to: '/login' })
-    } catch {
-      setStartProblem(START_FAILED)
+    } catch (error) {
+      setBillingProblem(problemFrom(error, START_FAILED))
     } finally {
       // Even on the way to Stripe: the browser's Back button can restore this
       // page as it was, and a button left busy could not be pressed again.
@@ -147,6 +174,14 @@ function DashboardPage() {
           Sign out
         </Button>
       </header>
+
+      {signOutProblem && (
+        <div className="mt-4">
+          <Alert tone="error" title={signOutProblem.title}>
+            {signOutProblem.message}
+          </Alert>
+        </div>
+      )}
 
       <dl className="mt-8 grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-4">
         {/* The one number the subscription buys, and the only conversion
@@ -197,10 +232,10 @@ function DashboardPage() {
         <h2 className="text-label font-bold tracking-caps text-text-muted uppercase">
           Your listing and your billing
         </h2>
-        {startProblem && (
+        {billingProblem && (
           <div className="mt-3">
-            <Alert tone="error" title={startProblem.title}>
-              {startProblem.message}
+            <Alert tone="error" title={billingProblem.title}>
+              {billingProblem.message}
             </Alert>
           </div>
         )}

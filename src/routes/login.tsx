@@ -28,6 +28,7 @@ type State =
   | { kind: 'sent' }
   | { kind: 'mock'; magicLinkPath: string }
   | { kind: 'error'; message: string }
+  | { kind: 'blocked'; message: string }
 
 function LoginPage() {
   const { error } = Route.useSearch()
@@ -50,13 +51,11 @@ function LoginPage() {
         setState({ kind: 'sent' })
       }
     } catch (cause) {
-      setState({
-        kind: 'error',
-        message:
-          cause instanceof TooManyRequestsError
-            ? cause.message
-            : 'Please enter a valid email address.',
-      })
+      setState(
+        cause instanceof TooManyRequestsError
+          ? { kind: 'blocked', message: cause.message }
+          : { kind: 'error', message: 'Please enter a valid email address.' },
+      )
     }
   }
 
@@ -119,6 +118,12 @@ function LoginPage() {
               data-testid="login-email"
             />
           </Field>
+
+          {state.kind === 'blocked' && (
+            <div data-testid="login-blocked">
+              <Alert tone="error" title={state.message} />
+            </div>
+          )}
 
           <Button
             type="submit"
