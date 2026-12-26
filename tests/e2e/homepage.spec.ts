@@ -20,7 +20,7 @@ test('the homepage states the Practitioner proposition, price included', async (
 
   const offer = page.getByTestId('home-practitioner-offer')
   await expect(offer).toBeVisible()
-  await expect(page.getByTestId('home-practitioner-price')).toContainText('£99')
+  await expect(page.getByTestId('home-practitioner-price')).toContainText('£29')
   await expect(offer).toContainText('Click-through')
 })
 
