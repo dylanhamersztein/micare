@@ -242,6 +242,24 @@ test('a failed upload does not blame the photo', async ({ page }) => {
   await expect(error).not.toContainText('Nothing was saved')
 })
 
+test('an upload blocked by the rate limit says to wait', async ({ page }) => {
+  await signupCheckoutAndFillRequired(page)
+  await page.route('**/_serverFn/**', (route) =>
+    route.fulfill({
+      status: 429,
+      json: { error: { code: '429', message: 'Too Many Requests' } },
+    }),
+  )
+
+  await page
+    .getByTestId('profile-photo-input')
+    .setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+
+  await expectUpload(page.getByTestId('profile-photo-error')).toContainText(
+    'wait 10 minutes',
+  )
+})
+
 test('a stored photo survives a save when the upload answer was lost', async ({
   page,
 }) => {
