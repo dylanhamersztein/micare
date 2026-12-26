@@ -63,7 +63,7 @@ function LoginPage() {
         message:
           cause instanceof TooManyRequestsError
             ? cause.message
-            : 'We could not send your link. Please wait a minute and try again.',
+            : 'We could not send your link. Check the address, wait a minute, and try again.',
       })
     }
   }

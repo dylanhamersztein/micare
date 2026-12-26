@@ -25,7 +25,7 @@ it('does not call the email invalid when the link could not be sent', async () =
   await submit('jane@example.co.uk')
 
   expect((await screen.findByTestId('login-failed')).textContent).toMatch(
-    /could not send your link.*wait a minute/i,
+    /could not send your link.*check the address.*wait a minute/i,
   )
   expect(
     screen.getByTestId('login-email').getAttribute('aria-invalid'),
