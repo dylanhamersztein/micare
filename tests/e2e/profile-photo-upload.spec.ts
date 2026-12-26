@@ -312,6 +312,7 @@ test('a save and an upload wait for each other', async ({ page }) => {
   await save.click()
   await expect(save).toHaveText('Saving…')
   await expect(input).toBeDisabled()
+  await expect(remove).toBeDisabled()
   release()
   await expectUpload(page.getByTestId('profile-saved-visible')).toBeVisible()
   await expect(input).toBeEnabled()

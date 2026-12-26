@@ -227,8 +227,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       }
       if (result.kind === 'saved') {
         setState({ kind: 'saved', visible: result.visible })
-        // Only the removal this save carried: one clicked since still counts.
-        if (collected.removePhoto) setRemovePhoto(false)
+        setRemovePhoto(false)
         await router.invalidate()
       } else if (result.kind === 'invalid') {
         setState({ kind: 'invalid', fieldErrors: result.fieldErrors })
@@ -296,6 +295,9 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
   function errorFor(key: string): string | undefined {
     return state.kind === 'invalid' ? state.fieldErrors[key] : undefined
   }
+
+  const photoLocked =
+    photoUploadState.kind === 'uploading' || state.kind === 'submitting'
 
   const requiredFieldsComplete = Boolean(
     practiceName.trim() &&
@@ -598,7 +600,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                     variant="ghost"
                     size="sm"
                     onClick={onRemovePhoto}
-                    disabled={photoUploadState.kind === 'uploading'}
+                    disabled={photoLocked}
                     data-testid="profile-photo-remove"
                   >
                     Remove photo
@@ -614,10 +616,7 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                 }
                 accept={ALLOWED_MIME_TYPES.join(',')}
                 onFile={onPhotoChosen}
-                disabled={
-                  photoUploadState.kind === 'uploading' ||
-                  state.kind === 'submitting'
-                }
+                disabled={photoLocked}
                 data-testid="profile-photo-input"
               />
               {photoUploadState.kind === 'uploading' && (
