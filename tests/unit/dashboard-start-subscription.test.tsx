@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLocation } from '@tanstack/react-router'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -27,6 +28,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function CurrentPath() {
+  return <span data-testid="path">{useLocation().pathname}</span>
+}
+
 async function renderDashboard(
   verificationStatus: VerificationStatus,
   subscriptionStatus: SubscriptionStatus,
@@ -42,7 +47,12 @@ async function renderDashboard(
     publicProfileUrl: '/p/dash0001/dana-board',
   })
   const DashboardPage = Route.options.component!
-  await renderWithRouter(<DashboardPage />)
+  await renderWithRouter(
+    <>
+      <DashboardPage />
+      <CurrentPath />
+    </>,
+  )
 }
 
 describe('Start subscription on the dashboard', () => {
@@ -143,5 +153,17 @@ describe('A dashboard action that does not go through', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(
       /wait 10 minutes/,
     )
+  })
+
+  it('keeps them on the dashboard when sign-out fails', async () => {
+    vi.mocked(signOut).mockRejectedValue(new Error('connection lost'))
+    await renderDashboard('verified', 'canceled')
+
+    fireEvent.click(screen.getByTestId('dashboard-sign-out'))
+
+    await screen.findByRole('alert')
+    // A move to /login would happen just after the alert.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByTestId('path').textContent).toBe('/')
   })
 })
