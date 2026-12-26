@@ -110,6 +110,46 @@ test('uploading a valid photo previews it and shows it on the public profile', a
   await expect(page.getByTestId('profile-photo')).toBeVisible()
 })
 
+test('removing a photo and saving takes it off the profile', async ({
+  page,
+}) => {
+  await signupCheckoutAndFillRequired(page)
+  await page
+    .getByTestId('profile-photo-input')
+    .setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(page.getByTestId('profile-photo-preview')).toBeVisible()
+
+  await page.getByTestId('profile-photo-remove').click()
+  await page.getByTestId('profile-save').click()
+  await expectUpload(page.getByTestId('profile-saved-visible')).toBeVisible()
+
+  await page.reload()
+  await page
+    .locator('[data-testid="profile-editor"][data-hydrated="true"]')
+    .waitFor()
+  await expect(page.getByTestId('profile-photo-preview')).toHaveCount(0)
+})
+
+test('a photo uploaded after a removal is kept by the save', async ({
+  page,
+}) => {
+  await signupCheckoutAndFillRequired(page)
+  const input = page.getByTestId('profile-photo-input')
+  const preview = page.getByTestId('profile-photo-preview')
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(preview).toBeVisible()
+
+  await page.getByTestId('profile-photo-remove').click()
+  await expect(preview).toHaveCount(0)
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(preview).toBeVisible()
+  await page.getByTestId('profile-save').click()
+  await expectUpload(page.getByTestId('profile-saved-visible')).toBeVisible()
+
+  await page.reload()
+  await expect(preview).toBeVisible()
+})
+
 test('a no-face photo shows the no-face error and does not preview', async ({
   page,
 }) => {
@@ -200,6 +240,82 @@ test('a failed upload does not blame the photo', async ({ page }) => {
   await expectUpload(error).toHaveAttribute('data-outcome', 'unknown')
   await expect(error).toContainText('Please try again')
   await expect(error).not.toContainText('Nothing was saved')
+})
+
+test('a stored photo survives a save when the upload answer was lost', async ({
+  page,
+}) => {
+  await signupCheckoutAndFillRequired(page)
+  const input = page.getByTestId('profile-photo-input')
+  const preview = page.getByTestId('profile-photo-preview')
+  const save = page.getByTestId('profile-save')
+  const saved = page.getByTestId('profile-saved-visible')
+
+  // Start from a saved removal: its flag must not outlive the save.
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(preview).toBeVisible()
+  await page.getByTestId('profile-photo-remove').click()
+  await save.click()
+  await expectUpload(saved).toBeVisible()
+
+  await page.route('**/_serverFn/**', async (route) => {
+    // The reload after a save is a GET, and is not the answer to lose.
+    if (route.request().method() !== 'POST') return route.continue()
+    await route.fetch()
+    await route.abort()
+  })
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(page.getByTestId('profile-photo-error')).toHaveAttribute(
+    'data-outcome',
+    'unknown',
+  )
+  await page.unroute('**/_serverFn/**')
+
+  await save.click()
+  await expectUpload(saved).toBeVisible()
+
+  await page.reload()
+  await expect(preview).toBeVisible()
+})
+
+// Run side by side, a save that removes the old photo can delete the new one.
+test('a save and an upload wait for each other', async ({ page }) => {
+  await signupCheckoutAndFillRequired(page)
+  const input = page.getByTestId('profile-photo-input')
+  const save = page.getByTestId('profile-save')
+  const remove = page.getByTestId('profile-photo-remove')
+  let release = () => {}
+  const hold = () => {
+    const released = new Promise<void>((resolve) => (release = resolve))
+    return page.route(
+      '**/_serverFn/**',
+      async (route) => {
+        await released
+        await route.continue()
+      },
+      { times: 1 },
+    )
+  }
+
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expectUpload(remove).toBeEnabled()
+
+  await hold()
+  await input.setInputFiles(photoFixturePath(SINGLE_FACE_PHOTO))
+  await expect(page.getByTestId('profile-photo-uploading')).toBeVisible()
+  await expect(save).toBeDisabled()
+  await expect(remove).toBeDisabled()
+  release()
+  await expectUpload(remove).toBeEnabled()
+
+  await hold()
+  await save.click()
+  await expect(save).toHaveText('Saving…')
+  await expect(input).toBeDisabled()
+  await expect(remove).toBeDisabled()
+  release()
+  await expectUpload(page.getByTestId('profile-saved-visible')).toBeVisible()
+  await expect(input).toBeEnabled()
 })
 
 test('a gif upload shows unsupported-type before hitting the server', async ({

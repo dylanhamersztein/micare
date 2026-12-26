@@ -16,7 +16,6 @@ const VALID_BASE = {
   openingHours: { Monday: '9:00-17:30' },
   byAppointmentOnly: false,
   bio: null,
-  photoUrl: null,
   services: [],
   languages: [],
   accessibilityNotes: null,
