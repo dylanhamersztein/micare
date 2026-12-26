@@ -31,6 +31,7 @@ import { submitProfilePhoto } from '../../server/photo-upload'
 import { loadProfile } from '../../server/profile-load'
 import type { EditableProfile } from '../../server/profile-load-impl'
 import { submitProfileUpdate } from '../../server/profile-update'
+import { TooManyRequestsError } from '../../too-many-requests'
 
 const DAYS = [
   'Monday',
@@ -75,7 +76,11 @@ type FormState =
 type PhotoUploadState =
   | { kind: 'idle' }
   | { kind: 'uploading' }
-  | { kind: 'failed'; outcome: Exclude<PhotoCheckOutcome, 'ok'> }
+  | {
+      kind: 'failed'
+      outcome: Exclude<PhotoCheckOutcome, 'ok'>
+      message?: string
+    }
 
 function ProfileEditorPage() {
   return <EditorForm profile={Route.useLoaderData()} />
@@ -281,8 +286,13 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
       } else {
         setPhotoUploadState({ kind: 'failed', outcome: result.kind })
       }
-    } catch {
-      setPhotoUploadState({ kind: 'failed', outcome: 'unknown' })
+    } catch (error) {
+      setPhotoUploadState({
+        kind: 'failed',
+        outcome: 'unknown',
+        message:
+          error instanceof TooManyRequestsError ? error.message : undefined,
+      })
     }
   }
 
@@ -635,7 +645,10 @@ function EditorForm({ profile }: { profile: EditableProfile }) {
                 >
                   <Alert
                     tone="error"
-                    title={photoCheckMessage(photoUploadState.outcome)}
+                    title={
+                      photoUploadState.message ??
+                      photoCheckMessage(photoUploadState.outcome)
+                    }
                   >
                     {/* A lost answer can hide a photo that was saved. */}
                     {photoUploadState.outcome === 'unknown'
